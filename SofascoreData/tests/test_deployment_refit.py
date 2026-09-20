@@ -230,6 +230,8 @@ class DeploymentRefitTests(unittest.TestCase):
             {
                 "home_form_avg_points": np.linspace(0.0, 2.0, row_count),
                 "away_form_avg_points": np.linspace(2.0, 0.0, row_count),
+                "odds_btts_yes": np.linspace(1.6, 2.1, row_count),
+                "odds_btts_no": np.linspace(2.3, 1.8, row_count),
             },
             index=index,
         )
@@ -251,6 +253,7 @@ class DeploymentRefitTests(unittest.TestCase):
             dropout=0.0,
             epochs=1,
             batch_size=64,
+            static_feature_names=["odds_btts_yes", "odds_btts_no"],
         )
         deployment_lstm.fit_full(frame, target, meta=metadata, epochs=1)
 
@@ -261,6 +264,10 @@ class DeploymentRefitTests(unittest.TestCase):
         )
         self.assertEqual(deployment_lstm._training_metadata["rows"], row_count)
         self.assertEqual(deployment_lstm._training_metadata["selected_epochs"], 1)
+        self.assertEqual(
+            deployment_lstm._training_metadata["static_features"],
+            ["odds_btts_yes", "odds_btts_no"],
+        )
 
         benchmark_lstm = LSTMPredictor()
         benchmark_lstm.load_state(deployment_lstm.get_state())
@@ -311,6 +318,10 @@ class DeploymentRefitTests(unittest.TestCase):
         self.assertEqual(
             restored_data["deployment_model"]._training_metadata["mode"],
             "deployment_refit",
+        )
+        self.assertEqual(
+            restored_data["deployment_model"].static_feature_names,
+            ["odds_btts_yes", "odds_btts_no"],
         )
         self.assertEqual(
             restored_data["deployment_metadata"]["status"],

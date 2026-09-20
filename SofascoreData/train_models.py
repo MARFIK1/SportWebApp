@@ -33,8 +33,9 @@ from sofascore.paired_benchmark import (
     build_common_odds_sample,
 )
 from sofascore.training_window import (
-    filter_dataframe_to_cutoff,
+    filter_dataframe_to_date_range,
     parse_iso_date,
+    validate_data_start_date,
     validate_training_window,
 )
 
@@ -112,6 +113,11 @@ def parse_args():
     )
     parser.add_argument("--targets", type=parse_targets, default=list(DEFAULT_TARGETS))
     parser.add_argument("--test-size", type=float, default=0.2)
+    parser.add_argument(
+        "--data-start-date",
+        type=parse_date,
+        help="Include only matches on or after this YYYY-MM-DD date.",
+    )
     parser.add_argument(
         "--data-cutoff",
         type=parse_date,
@@ -307,6 +313,11 @@ def main():
             args.data_cutoff,
             args.test_start_date,
         )
+        data_start_date = validate_data_start_date(
+            args.data_start_date,
+            data_cutoff,
+            test_start_date,
+        )
     except ValueError as exc:
         print(f"Invalid training window: {exc}")
         return 2
@@ -397,19 +408,21 @@ def main():
         print("No finished feature rows found.")
         return 3
     try:
-        dataframe, data_window = filter_dataframe_to_cutoff(
+        dataframe, data_window = filter_dataframe_to_date_range(
             dataframe,
-            data_cutoff,
+            data_start_date=data_start_date,
+            data_cutoff=data_cutoff,
         )
     except ValueError as exc:
         print(f"Training window failed: {exc}")
         return 3
-    if data_cutoff:
+    if data_start_date or data_cutoff:
         print(
-            "Data cutoff: "
+            "Data range: "
             f"{data_window['date_min']}..{data_window['date_max']} "
             f"({data_window['rows']} rows, "
-            f"{data_window['rows_removed_after_cutoff']} removed)"
+            f"{data_window['rows_removed_before_start']} removed before start, "
+            f"{data_window['rows_removed_after_cutoff']} removed after cutoff)"
         )
     if test_start_date:
         print(f"Fixed temporal test window starts: {test_start_date.isoformat()}")
@@ -453,6 +466,9 @@ def main():
         "targets": args.targets,
         "variants": variants,
         "test_size": args.test_size,
+        "data_start_date": (
+            data_start_date.isoformat() if data_start_date else None
+        ),
         "data_cutoff": data_cutoff.isoformat() if data_cutoff else None,
         "test_start_date": test_start_date.isoformat() if test_start_date else None,
         "optuna_trials": effective_optuna_trials,
@@ -598,6 +614,9 @@ def main():
                     ),
                     "data_cutoff": (
                         data_cutoff.isoformat() if data_cutoff else None
+                    ),
+                    "data_start_date": (
+                        data_start_date.isoformat() if data_start_date else None
                     ),
                     "test_start_date": (
                         test_start_date.isoformat() if test_start_date else None

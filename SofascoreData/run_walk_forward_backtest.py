@@ -37,6 +37,7 @@ from train_models import (
 MANIFEST_SCHEMA_VERSION = 3
 PREDICTION_EXPORT_SCHEMA_VERSION = 1
 MIN_HOLDOUT_ROWS = 5
+LOW_SAMPLE_HOLDOUT_ROWS = 5
 DEFAULT_START_DATE = "2026-04-01"
 DEFAULT_END_DATE = "2026-07-19"
 ALL_CLASSIFICATION_MODELS = THESIS_CORE_CLASSIFICATION_MODELS | {
@@ -96,6 +97,10 @@ def parse_args():
     )
     parser.add_argument("--data-dir", type=Path, default=SCRIPT_DIR / "data")
     parser.add_argument("--output-dir", type=Path, required=True)
+    parser.add_argument(
+        "--data-start-date",
+        help="Include training rows only from this YYYY-MM-DD date onward.",
+    )
     parser.add_argument("--start-date", default=DEFAULT_START_DATE)
     parser.add_argument("--end-date", default=DEFAULT_END_DATE)
     parser.add_argument(
@@ -150,6 +155,15 @@ def parse_args():
         help=(
             "Run each non-empty fold only for targets with at least five "
             "eligible holdout rows and record the others as unavailable."
+        ),
+    )
+    parser.add_argument(
+        "--minimum-holdout-rows",
+        type=parse_positive_int,
+        default=MIN_HOLDOUT_ROWS,
+        help=(
+            "Minimum eligible rows required for a target-fold job. Values below "
+            "five are retained in the manifest as low-sample results."
         ),
     )
     parser.add_argument(
@@ -225,6 +239,7 @@ def build_training_command(
     hyperparameter_profile: Path | None,
     paired_common_sample: bool,
     save_models: bool,
+    data_start_date: str | None = None,
 ) -> list[str]:
     command = [
         sys.executable,
@@ -250,6 +265,8 @@ def build_training_command(
         "--skip-production-benchmark",
         "--export-holdout-predictions",
     ]
+    if data_start_date:
+        command.extend(["--data-start-date", data_start_date])
     if hyperparameter_profile is not None:
         command.extend(["--hyperparameters-from", str(hyperparameter_profile)])
     if paired_common_sample:
@@ -892,7 +909,7 @@ def main():
             if fold_source_rows[fold.release_id] == 0:
                 continue
             for target, rows in fold_target_rows[variant][fold.release_id].items():
-                if rows < MIN_HOLDOUT_ROWS:
+                if rows < args.minimum_holdout_rows:
                     insufficient_targets.append({
                         "variant": variant,
                         "fold": fold,
@@ -902,7 +919,7 @@ def main():
     if insufficient_targets and not args.skip_insufficient_targets:
         print(
             "Walk-forward source contains targets below the minimum holdout "
-            f"size ({MIN_HOLDOUT_ROWS} rows):"
+            f"size ({args.minimum_holdout_rows} rows):"
         )
         for item in insufficient_targets:
             print(
@@ -921,7 +938,7 @@ def main():
                 target
                 for target in args.targets
                 if fold_target_rows[variant][fold.release_id][target]
-                >= MIN_HOLDOUT_ROWS
+                >= args.minimum_holdout_rows
             ]
             for fold in folds
         }
@@ -960,6 +977,7 @@ def main():
     protocol = {
         "start_date": start_date.isoformat(),
         "end_date": end_date.isoformat(),
+        "data_start_date": args.data_start_date,
         "schedule": "calendar_weeks_ending_sunday",
         "training_window": "expanding",
         "release_rule": "train_through_previous_day",
@@ -976,7 +994,8 @@ def main():
         "insufficient_target_policy": (
             "skip" if args.skip_insufficient_targets else "reject"
         ),
-        "minimum_target_holdout_rows": MIN_HOLDOUT_ROWS,
+        "minimum_target_holdout_rows": args.minimum_holdout_rows,
+        "low_sample_threshold_rows": LOW_SAMPLE_HOLDOUT_ROWS,
         "empty_folds": [fold.release_id for fold in empty_folds],
         "fold_source_rows": fold_source_rows,
         "fold_target_rows": fold_target_rows,
@@ -995,7 +1014,7 @@ def main():
                 {
                     "target": target,
                     "rows": fold_target_rows[variant][fold.release_id][target],
-                    "minimum_rows": MIN_HOLDOUT_ROWS,
+                    "minimum_rows": args.minimum_holdout_rows,
                     "reason": "insufficient_holdout_rows",
                 }
                 for target in args.targets
@@ -1008,6 +1027,16 @@ def main():
                 "source_rows": source_rows,
                 "targets": job_targets,
                 "target_rows": fold_target_rows[variant][fold.release_id],
+                "low_sample_targets": [
+                    {
+                        "target": target,
+                        "rows": fold_target_rows[variant][fold.release_id][target],
+                        "threshold_rows": LOW_SAMPLE_HOLDOUT_ROWS,
+                    }
+                    for target in job_targets
+                    if fold_target_rows[variant][fold.release_id][target]
+                    < LOW_SAMPLE_HOLDOUT_ROWS
+                ],
                 "skipped_targets": skipped_targets,
                 "artifacts": {
                     "run": str(paths["run"].relative_to(output_dir)),
@@ -1056,7 +1085,8 @@ def main():
     for item in insufficient_targets:
         print(
             f"[SKIP TARGET] {item['variant']} {item['fold'].release_id} "
-            f"{item['target']} has {item['rows']}/{MIN_HOLDOUT_ROWS} rows",
+            f"{item['target']} has {item['rows']}/"
+            f"{args.minimum_holdout_rows} rows",
             flush=True,
         )
 
@@ -1096,6 +1126,7 @@ def main():
                     profile,
                     paired_common_sample,
                     save_models,
+                    args.data_start_date,
                 )
                 print(subprocess.list2cmdline(command))
         return 0
@@ -1232,6 +1263,7 @@ def main():
                 profile,
                 paired_common_sample,
                 save_models,
+                args.data_start_date,
             )
             print(f"\n[RUN] {job['id']}", flush=True)
             print(subprocess.list2cmdline(command), flush=True)

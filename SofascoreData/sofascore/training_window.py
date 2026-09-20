@@ -43,24 +43,51 @@ def validate_training_window(
     return parsed_cutoff, parsed_test_start
 
 
-def filter_dataframe_to_cutoff(
-    dataframe: pd.DataFrame,
+def validate_data_start_date(
+    data_start_date: Optional[DateValue],
     data_cutoff: Optional[DateValue],
+    test_start_date: Optional[DateValue],
+) -> Optional[date]:
+    if data_start_date is None:
+        return None
+    parsed_start = parse_iso_date(data_start_date, "data start date")
+    parsed_cutoff = (
+        parse_iso_date(data_cutoff, "data cutoff")
+        if data_cutoff is not None
+        else None
+    )
+    parsed_test_start = (
+        parse_iso_date(test_start_date, "test start date")
+        if test_start_date is not None
+        else None
+    )
+    if parsed_cutoff is not None and parsed_start > parsed_cutoff:
+        raise ValueError("data start date must not be later than data cutoff")
+    if parsed_test_start is not None and parsed_start >= parsed_test_start:
+        raise ValueError("data start date must be earlier than test start date")
+    return parsed_start
+
+
+def filter_dataframe_to_date_range(
+    dataframe: pd.DataFrame,
+    data_start_date: Optional[DateValue] = None,
+    data_cutoff: Optional[DateValue] = None,
     date_column: str = "date",
 ) -> tuple[pd.DataFrame, dict]:
     rows_before = len(dataframe)
-    if data_cutoff is None:
+    if data_start_date is None and data_cutoff is None:
         return dataframe.copy(), {
             "policy": "unbounded",
+            "data_start_date": None,
             "data_cutoff": None,
             "rows_before": rows_before,
             "rows": rows_before,
+            "rows_removed_before_start": 0,
             "rows_removed_after_cutoff": 0,
         }
     if date_column not in dataframe.columns:
-        raise ValueError(f"data cutoff requires '{date_column}' column")
+        raise ValueError(f"date range requires '{date_column}' column")
 
-    parsed_cutoff = parse_iso_date(data_cutoff, "data cutoff")
     parsed_dates = pd.to_datetime(
         dataframe[date_column],
         format="mixed",
@@ -69,23 +96,59 @@ def filter_dataframe_to_cutoff(
     )
     invalid = int(parsed_dates.isna().sum())
     if invalid:
-        raise ValueError(
-            f"data cutoff requires valid dates; invalid rows: {invalid}"
-        )
+        raise ValueError(f"date range requires valid dates; invalid rows: {invalid}")
 
-    cutoff_exclusive = pd.Timestamp(parsed_cutoff, tz="UTC") + timedelta(days=1)
-    mask = parsed_dates < cutoff_exclusive
+    parsed_start = (
+        parse_iso_date(data_start_date, "data start date")
+        if data_start_date is not None
+        else None
+    )
+    parsed_cutoff = (
+        parse_iso_date(data_cutoff, "data cutoff")
+        if data_cutoff is not None
+        else None
+    )
+    mask = pd.Series(True, index=dataframe.index)
+    rows_removed_before_start = 0
+    rows_removed_after_cutoff = 0
+    if parsed_start is not None:
+        start_inclusive = pd.Timestamp(parsed_start, tz="UTC")
+        before_start = parsed_dates < start_inclusive
+        rows_removed_before_start = int(before_start.sum())
+        mask &= ~before_start
+    if parsed_cutoff is not None:
+        cutoff_exclusive = pd.Timestamp(parsed_cutoff, tz="UTC") + timedelta(days=1)
+        after_cutoff = parsed_dates >= cutoff_exclusive
+        rows_removed_after_cutoff = int(after_cutoff.sum())
+        mask &= ~after_cutoff
+
     filtered = dataframe.loc[mask].copy()
     if filtered.empty:
-        raise ValueError(f"data cutoff {parsed_cutoff.isoformat()} removed every row")
-
+        raise ValueError("date range removed every row")
     retained_dates = parsed_dates.loc[filtered.index]
     return filtered, {
-        "policy": "inclusive_data_cutoff",
-        "data_cutoff": parsed_cutoff.isoformat(),
+        "policy": "inclusive_date_range",
+        "data_start_date": parsed_start.isoformat() if parsed_start else None,
+        "data_cutoff": parsed_cutoff.isoformat() if parsed_cutoff else None,
         "rows_before": rows_before,
         "rows": len(filtered),
-        "rows_removed_after_cutoff": rows_before - len(filtered),
+        "rows_removed_before_start": rows_removed_before_start,
+        "rows_removed_after_cutoff": rows_removed_after_cutoff,
         "date_min": retained_dates.min().date().isoformat(),
         "date_max": retained_dates.max().date().isoformat(),
     }
+
+
+def filter_dataframe_to_cutoff(
+    dataframe: pd.DataFrame,
+    data_cutoff: Optional[DateValue],
+    date_column: str = "date",
+) -> tuple[pd.DataFrame, dict]:
+    filtered, metadata = filter_dataframe_to_date_range(
+        dataframe,
+        data_cutoff=data_cutoff,
+        date_column=date_column,
+    )
+    if data_cutoff is not None:
+        metadata["policy"] = "inclusive_data_cutoff"
+    return filtered, metadata

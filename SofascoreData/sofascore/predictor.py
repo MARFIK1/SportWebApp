@@ -168,8 +168,12 @@ def _sort_training_rows_by_date(X, y, dates=None, sample_weights=None):
 def _build_calibration_partition(y_train, dates=None, num_classes=2, random_state=42):
     all_index = list(y_train.index)
     min_model_rows = max(200, num_classes * 50)
-    min_calibration_rows = max(50, num_classes * 10)
-    desired_cal_size = max(200, int(len(y_train) * 0.15))
+    # Calibration is split again into probability-calibration and decision-policy
+    # windows. Reserve enough rows here so a date boundary cannot leave that
+    # second temporal split below its two 100-row minima.
+    min_policy_rows = max(100, num_classes * 30)
+    min_calibration_rows = max(50, 3 * min_policy_rows)
+    desired_cal_size = max(min_calibration_rows, int(len(y_train) * 0.15))
     max_cal_size = max(0, len(y_train) - min_model_rows)
     cal_size = min(desired_cal_size, max_cal_size)
 
@@ -322,6 +326,19 @@ def _prepare_prediction_matrix(
         else:
             values[column] = pd.Series(0.0, index=frame.index)
     return pd.DataFrame(values, index=frame.index, columns=feature_columns)
+
+
+def _training_coverage_columns(
+    training_frame: pd.DataFrame,
+    min_non_null_ratio: float = 0.5,
+) -> Tuple[List[str], List[str]]:
+    """Select columns using training rows only, never the evaluation holdout."""
+    if not 0 <= min_non_null_ratio <= 1:
+        raise ValueError("min_non_null_ratio must be between 0 and 1")
+    coverage = training_frame.notna().mean()
+    kept = coverage[coverage >= min_non_null_ratio].index.tolist()
+    dropped = coverage[coverage < min_non_null_ratio].index.tolist()
+    return kept, dropped
 
 
 def _date_range_summary(dates) -> Dict:
@@ -1026,8 +1043,14 @@ FEATURE_COLUMNS = [
     'odds_over_1_5', 'odds_under_1_5', 'odds_over_1_5_prob',
     'odds_over_2_5', 'odds_under_2_5', 'odds_over_2_5_prob',
     'odds_btts_yes', 'odds_btts_no', 'odds_btts_prob',
+    'odds_corners_over_8_5', 'odds_corners_under_8_5',
+    'odds_corners_over_8_5_prob',
+    'odds_corners_over_10_5', 'odds_corners_under_10_5',
+    'odds_corners_over_10_5_prob',
     'odds_cards_over_3_5', 'odds_cards_under_3_5',
     'odds_cards_over_3_5_prob',
+    'odds_cards_over_4_5', 'odds_cards_under_4_5',
+    'odds_cards_over_4_5_prob',
 ]
 
 LIVE_UNSAFE_FEATURE_TOKENS = (
@@ -1857,26 +1880,12 @@ class UniversalPredictor:
                 f"{len(new_features)} auto-discovered numeric columns"
             )
 
-        min_non_null_ratio = 0.5
-        non_null_ratio = df[feature_cols].notna().mean()
-        sparse_features = non_null_ratio[non_null_ratio < min_non_null_ratio].index.tolist()
-        if sparse_features:
-            feature_cols = [c for c in feature_cols if c not in set(sparse_features)]
-            print(
-                f"  Sparse feature filter: dropping {len(sparse_features)} features "
-                f"(coverage < {min_non_null_ratio:.0%})"
-            )
-
         group_cols = [c for c in ['comp_type', 'country', 'competition'] if c in df.columns]
         extra_cols = (['date'] if 'date' in df.columns else []) + group_cols
 
         cols_needed = list(set(feature_cols + [label_col] + extra_cols))
         df_clean = df[cols_needed].copy()
         df_clean = df_clean.dropna(subset=[label_col])
-
-        feature_na_count = int(df_clean[feature_cols].isna().sum().sum())
-        if feature_na_count:
-            df_clean[feature_cols] = df_clean[feature_cols].fillna(0)
 
         X = df_clean[feature_cols]
         if config.get('task') == 'regression':
@@ -1890,6 +1899,7 @@ class UniversalPredictor:
         for col in group_cols:
             meta[col] = df_clean[col]
         meta['feature_set_name'] = feature_set_name
+        meta['target_odds_features'] = list(target_odds)
         meta[CARD_PROFILE_FIELD] = settlement_profile
 
         return X, y, meta
@@ -2253,6 +2263,7 @@ class UniversalPredictor:
                         lr=benchmark_model.lr,
                         epochs=selected_epochs,
                         batch_size=benchmark_model.batch_size,
+                        static_feature_names=benchmark_model.static_feature_names,
                     )
                     deployment_model.fit_full(
                         X_deployment_train,
@@ -2269,6 +2280,7 @@ class UniversalPredictor:
                         meta=lstm_meta,
                         update_history=False,
                     )
+                    static_all = deployment_model.build_static_features(X_full)
                     train_count = len(X_deployment_train)
                     valid_test = valid_all[train_count:]
                     if valid_test.sum() == 0:
@@ -2277,6 +2289,7 @@ class UniversalPredictor:
                     deployment_probabilities = deployment_model.predict_proba((
                         home_all[train_count:][valid_test],
                         away_all[train_count:][valid_test],
+                        static_all[train_count:][valid_test],
                     ))
                     deployment_predictions = np.asarray(class_labels)[
                         np.argmax(deployment_probabilities, axis=1)
@@ -2658,6 +2671,24 @@ class UniversalPredictor:
             )
             print(f"\n  Random split: Train: {len(X_train)}, Test: {len(X_test)}")
 
+        min_non_null_ratio = 0.5
+        feature_cols, sparse_features = _training_coverage_columns(
+            X_train,
+            min_non_null_ratio,
+        )
+        if sparse_features:
+            print(
+                f"  Sparse feature filter: dropping {len(sparse_features)} features "
+                f"from training coverage < {min_non_null_ratio:.0%}"
+            )
+            X = X.drop(columns=sparse_features)
+            X_train = X_train.drop(columns=sparse_features)
+            X_test = X_test.drop(columns=sparse_features)
+
+        X = X.fillna(0)
+        X_train = X_train.fillna(0)
+        X_test = X_test.fillna(0)
+
         calibration_fit_idx = list(X_train.index)
         calibration_idx = []
         calibration_cutoff = None
@@ -2718,6 +2749,12 @@ class UniversalPredictor:
 
         useful_features = mi_series[mi_series > mi_threshold].index.tolist()
 
+        required_odds_features = [
+            column
+            for column in meta.get('target_odds_features', [])
+            if column in X_train.columns
+        ]
+
         MIN_FEATURES = 10
         if len(useful_features) < MIN_FEATURES:
             useful_features = mi_series.head(MIN_FEATURES).index.tolist()
@@ -2725,6 +2762,9 @@ class UniversalPredictor:
         max_features = 60
         if len(useful_features) > max_features:
             useful_features = useful_features[:max_features]
+        useful_features = list(dict.fromkeys(
+            useful_features + required_odds_features
+        ))
 
         mi_removed = len(X_train.columns) - len(useful_features)
         if mi_removed > 0:
@@ -2733,6 +2773,7 @@ class UniversalPredictor:
             X_train = X_train[useful_features]
             X_test = X_test[useful_features]
             feature_cols = useful_features
+        X = X[feature_cols]
 
         print(f"  Top 5 features (MI): {', '.join(mi_series.head(5).index)}")
         print(f"  Final features: {len(feature_cols)}")
@@ -3380,7 +3421,16 @@ class UniversalPredictor:
         unavailable_models = {}
         if model_scope == 'all' and HAS_TORCH and not is_regression:
             try:
-                lstm = LSTMPredictor(num_classes=config['num_classes'], epochs=50)
+                lstm_static_features = [
+                    column
+                    for column in X_model_train.columns
+                    if column.startswith('odds_')
+                ]
+                lstm = LSTMPredictor(
+                    num_classes=config['num_classes'],
+                    epochs=50,
+                    static_feature_names=lstm_static_features,
+                )
                 lstm_meta = dict(meta)
                 for col in ['home_team', 'away_team']:
                     if col in df.columns:
@@ -3412,6 +3462,7 @@ class UniversalPredictor:
                     home_seqs_all, away_seqs_all, valid_all = lstm.build_sequences(
                         X_full, meta=lstm_full_meta, update_history=False
                     )
+                    static_all = lstm.build_static_features(X_full)
                     n_tr = len(X_model_train)
                     home_seqs_te = home_seqs_all[n_tr:]
                     away_seqs_te = away_seqs_all[n_tr:]
@@ -3420,7 +3471,11 @@ class UniversalPredictor:
                         y_test_valid = y_test.values[valid_te]
 
                         t_pred = time.time()
-                        proba = lstm.predict_proba((home_seqs_te[valid_te], away_seqs_te[valid_te]))
+                        proba = lstm.predict_proba((
+                            home_seqs_te[valid_te],
+                            away_seqs_te[valid_te],
+                            static_all[n_tr:][valid_te],
+                        ))
                         pred_time_lstm = (time.time() - t_pred) * 1000
 
                         y_pred_lstm = np.argmax(proba, axis=1)
@@ -3450,6 +3505,7 @@ class UniversalPredictor:
                             'memory_mb': round(mem_lstm, 1),
                             'model_size_kb': round(lstm_size_kb, 1),
                             'n_sequences': int(valid_te.sum()),
+                            'static_features': list(lstm.static_feature_names),
                         }
                         results['LSTM'] = acc_lstm
                         detailed_metrics['LSTM'] = {
@@ -3468,6 +3524,7 @@ class UniversalPredictor:
                             'cpu_time_s': round(cpu_lstm_s, 2),
                             'memory_mb': round(mem_lstm, 1),
                             'model_size_kb': round(lstm_size_kb, 1),
+                            'static_features': list(lstm.static_feature_names),
                         }
                         print(f"LSTM: acc={acc_lstm:.1%} f1={f1_lstm:.1%} "
                               f"[{lstm_time:.1f}s, pred={pred_time_lstm:.1f}ms, "

@@ -165,6 +165,7 @@ class WalkForwardFoldTests(unittest.TestCase):
             Path("output/fold-01/hyperparameters.json"),
             True,
             False,
+            "2021-01-01",
         )
 
         self.assertEqual(command[command.index("--optuna-trials") + 1], "0")
@@ -179,6 +180,10 @@ class WalkForwardFoldTests(unittest.TestCase):
         )
         self.assertIn("--paired-common-sample", command)
         self.assertIn("--export-holdout-predictions", command)
+        self.assertEqual(
+            command[command.index("--data-start-date") + 1],
+            "2021-01-01",
+        )
         self.assertNotIn("--save-models", command)
 
     def test_prediction_export_gate_requires_complete_fold_rows(self):

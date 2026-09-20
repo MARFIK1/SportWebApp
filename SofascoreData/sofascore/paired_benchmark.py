@@ -34,10 +34,49 @@ ODDS_REQUIREMENTS_BY_TARGET = {
         "odds_under_2_5",
         "odds_over_2_5_prob",
     ),
+    "corners_over_8_5": (
+        "odds_corners_over_8_5",
+        "odds_corners_under_8_5",
+        "odds_corners_over_8_5_prob",
+    ),
+    "corners_over_10_5": (
+        "odds_corners_over_10_5",
+        "odds_corners_under_10_5",
+        "odds_corners_over_10_5_prob",
+    ),
     "cards_over_3_5": (
         "odds_cards_over_3_5",
         "odds_cards_under_3_5",
         "odds_cards_over_3_5_prob",
+    ),
+    "cards_over_4_5": (
+        "odds_cards_over_4_5",
+        "odds_cards_under_4_5",
+        "odds_cards_over_4_5_prob",
+    ),
+    "total_goals": (
+        "odds_over_1_5",
+        "odds_under_1_5",
+        "odds_over_1_5_prob",
+        "odds_over_2_5",
+        "odds_under_2_5",
+        "odds_over_2_5_prob",
+    ),
+    "total_corners": (
+        "odds_corners_over_8_5",
+        "odds_corners_under_8_5",
+        "odds_corners_over_8_5_prob",
+        "odds_corners_over_10_5",
+        "odds_corners_under_10_5",
+        "odds_corners_over_10_5_prob",
+    ),
+    "total_cards": (
+        "odds_cards_over_3_5",
+        "odds_cards_under_3_5",
+        "odds_cards_over_3_5_prob",
+        "odds_cards_over_4_5",
+        "odds_cards_under_4_5",
+        "odds_cards_over_4_5_prob",
     ),
 }
 SAMPLE_ID_CANDIDATES = (

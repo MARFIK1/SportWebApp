@@ -263,15 +263,24 @@ class DatasetBuilderTests(unittest.TestCase):
             odds_under_1_5=4.0,
             odds_over_2_5=1.8,
             odds_under_2_5=2.0,
+            odds_corners_over_8_5=1.7,
+            odds_corners_under_8_5=2.1,
+            odds_corners_over_10_5=2.4,
+            odds_corners_under_10_5=1.5,
             odds_cards_over_3_5=1.6,
             odds_cards_under_3_5=2.2,
+            odds_cards_over_4_5=2.05,
+            odds_cards_under_4_5=1.75,
         )
 
         sample = MLFeatureGenerator().generate_match_features(current, [current])
 
         self.assertEqual(sample["odds_over_1_5_prob"], 0.8)
         self.assertEqual(sample["odds_over_2_5_prob"], 0.5556)
+        self.assertEqual(sample["odds_corners_over_8_5_prob"], 0.5882)
+        self.assertEqual(sample["odds_corners_over_10_5_prob"], 0.4167)
         self.assertEqual(sample["odds_cards_over_3_5_prob"], 0.625)
+        self.assertEqual(sample["odds_cards_over_4_5_prob"], 0.4878)
 
     def test_pending_match_keeps_identity_without_result_labels(self):
         upcoming = match(

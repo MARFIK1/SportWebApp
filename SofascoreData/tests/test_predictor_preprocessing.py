@@ -11,11 +11,23 @@ from sofascore.predictor import (
     _build_feature_profile,
     _fit_preprocessing_scaler,
     _prepare_prediction_frame,
+    _training_coverage_columns,
 )
 from sofascore.paired_benchmark import ODDS_REQUIREMENTS_BY_TARGET
 
 
 class PredictorPreprocessingTests(unittest.TestCase):
+    def test_sparse_feature_selection_uses_training_rows_only(self):
+        training = pd.DataFrame({
+            "stable": [1.0, 2.0, 3.0, 4.0],
+            "future_only": [np.nan, np.nan, np.nan, np.nan],
+        })
+
+        kept, dropped = _training_coverage_columns(training)
+
+        self.assertEqual(kept, ["stable"])
+        self.assertEqual(dropped, ["future_only"])
+
     def test_temporal_calibration_partition_precedes_holdout(self):
         index = pd.Index(range(600))
         y = pd.Series(np.tile([0, 1, 2], 200), index=index)
@@ -35,6 +47,26 @@ class PredictorPreprocessingTests(unittest.TestCase):
         self.assertTrue(set(fit_index).isdisjoint(calibration_index))
         self.assertEqual(len(fit_index) + len(calibration_index), len(index))
         self.assertLess(dates.loc[fit_index].max(), dates.loc[calibration_index].min())
+
+    def test_calibration_partition_reserves_rows_for_decision_policy_split(self):
+        index = pd.Index(range(960))
+        y = pd.Series(np.tile([0, 1], 480), index=index)
+        dates = pd.Series(
+            pd.Timestamp("2026-01-01")
+            + pd.to_timedelta(np.arange(len(index)) // 27, unit="D"),
+            index=index,
+        )
+
+        fit_index, calibration_index, cutoff, reason = _build_calibration_partition(
+            y,
+            dates=dates,
+            num_classes=2,
+        )
+
+        self.assertIsNone(reason)
+        self.assertIsNotNone(cutoff)
+        self.assertGreaterEqual(len(calibration_index), 300)
+        self.assertGreaterEqual(len(fit_index), 200)
 
     def test_scaler_excludes_calibration_rows(self):
         fit_index = list(range(400))

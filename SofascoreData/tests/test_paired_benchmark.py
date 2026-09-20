@@ -18,7 +18,13 @@ class PairedBenchmarkTests(unittest.TestCase):
             "btts",
             "over_1_5",
             "over_2_5",
+            "corners_over_8_5",
+            "corners_over_10_5",
             "cards_over_3_5",
+            "cards_over_4_5",
+            "total_goals",
+            "total_corners",
+            "total_cards",
         })
         self.assertEqual(
             ODDS_REQUIREMENTS_BY_TARGET["over_1_5"],
@@ -30,6 +36,17 @@ class PairedBenchmarkTests(unittest.TestCase):
                 "odds_cards_over_3_5",
                 "odds_cards_under_3_5",
                 "odds_cards_over_3_5_prob",
+            ),
+        )
+        self.assertEqual(
+            ODDS_REQUIREMENTS_BY_TARGET["total_corners"],
+            (
+                "odds_corners_over_8_5",
+                "odds_corners_under_8_5",
+                "odds_corners_over_8_5_prob",
+                "odds_corners_over_10_5",
+                "odds_corners_under_10_5",
+                "odds_corners_over_10_5_prob",
             ),
         )
 
