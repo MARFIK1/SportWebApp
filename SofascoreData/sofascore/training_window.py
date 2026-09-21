@@ -139,6 +139,70 @@ def filter_dataframe_to_date_range(
     }
 
 
+def build_sequence_history_context(
+    dataframe: pd.DataFrame,
+    data_start_date: Optional[DateValue],
+    history_start_date: Optional[DateValue] = None,
+    date_column: str = "date",
+) -> tuple[pd.DataFrame, dict]:
+    """Return rows strictly before the supervised training window.
+
+    These rows may be used to warm up sequence models, but they are not part of
+    the labelled training sample.
+    """
+    empty = dataframe.iloc[0:0].copy()
+    if data_start_date is None:
+        return empty, {
+            "policy": "disabled",
+            "before_date": None,
+            "history_start_date": None,
+            "rows": 0,
+            "date_min": None,
+            "date_max": None,
+        }
+    if date_column not in dataframe.columns:
+        raise ValueError(f"sequence history requires '{date_column}' column")
+
+    parsed_dates = pd.to_datetime(
+        dataframe[date_column],
+        format="mixed",
+        errors="coerce",
+        utc=True,
+    )
+    invalid = int(parsed_dates.isna().sum())
+    if invalid:
+        raise ValueError(
+            f"sequence history requires valid dates; invalid rows: {invalid}"
+        )
+
+    parsed_start = parse_iso_date(data_start_date, "data start date")
+    start_inclusive = pd.Timestamp(parsed_start, tz="UTC")
+    history_mask = parsed_dates < start_inclusive
+    parsed_history_start = None
+    if history_start_date is not None:
+        parsed_history_start = parse_iso_date(
+            history_start_date,
+            "sequence history start date",
+        )
+        history_mask &= parsed_dates >= pd.Timestamp(parsed_history_start, tz="UTC")
+    history = dataframe.loc[history_mask].copy()
+    history_dates = parsed_dates.loc[history.index]
+    return history, {
+        "policy": "pre_window_sequence_context_only",
+        "before_date": parsed_start.isoformat(),
+        "history_start_date": (
+            parsed_history_start.isoformat() if parsed_history_start else None
+        ),
+        "rows": int(len(history)),
+        "date_min": (
+            history_dates.min().date().isoformat() if not history.empty else None
+        ),
+        "date_max": (
+            history_dates.max().date().isoformat() if not history.empty else None
+        ),
+    }
+
+
 def filter_dataframe_to_cutoff(
     dataframe: pd.DataFrame,
     data_cutoff: Optional[DateValue],

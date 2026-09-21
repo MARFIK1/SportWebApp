@@ -240,6 +240,7 @@ def build_training_command(
     paired_common_sample: bool,
     save_models: bool,
     data_start_date: str | None = None,
+    minimum_holdout_rows: int = MIN_HOLDOUT_ROWS,
 ) -> list[str]:
     command = [
         sys.executable,
@@ -264,6 +265,8 @@ def build_training_command(
         str(0 if hyperparameter_profile is not None else optuna_trials),
         "--skip-production-benchmark",
         "--export-holdout-predictions",
+        "--minimum-holdout-rows",
+        str(minimum_holdout_rows),
     ]
     if data_start_date:
         command.extend(["--data-start-date", data_start_date])
@@ -1127,6 +1130,7 @@ def main():
                     paired_common_sample,
                     save_models,
                     args.data_start_date,
+                    args.minimum_holdout_rows,
                 )
                 print(subprocess.list2cmdline(command))
         return 0
@@ -1264,6 +1268,7 @@ def main():
                 paired_common_sample,
                 save_models,
                 args.data_start_date,
+                args.minimum_holdout_rows,
             )
             print(f"\n[RUN] {job['id']}", flush=True)
             print(subprocess.list2cmdline(command), flush=True)

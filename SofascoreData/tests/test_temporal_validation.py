@@ -6,6 +6,7 @@ from sofascore.temporal_validation import (
     build_temporal_holdout,
     build_temporal_holdout_from_cutoff,
 )
+from sofascore.training_window import build_sequence_history_context
 
 
 class TemporalValidationTests(unittest.TestCase):
@@ -89,6 +90,66 @@ class TemporalValidationTests(unittest.TestCase):
                 min_train_rows=2,
                 min_holdout_rows=2,
             )
+
+    def test_fixed_holdout_accepts_explicit_low_sample_window(self):
+        dates = pd.Series(
+            ["2026-05-31", "2026-06-01", "2026-06-02"],
+            index=[10, 11, 12],
+        )
+
+        split = build_temporal_holdout_from_cutoff(
+            dates,
+            cutoff="2026-06-01",
+            min_train_rows=1,
+            min_holdout_rows=1,
+        )
+
+        self.assertEqual(split.train_index, [10])
+        self.assertEqual(split.holdout_index, [11, 12])
+
+    def test_sequence_history_is_strictly_before_supervised_window(self):
+        frame = pd.DataFrame(
+            {
+                "date": ["2026-03-30", "2026-03-31", "2026-04-01"],
+                "value": [1, 2, 3],
+            },
+            index=[10, 11, 12],
+        )
+
+        history, metadata = build_sequence_history_context(
+            frame,
+            "2026-04-01",
+        )
+
+        self.assertEqual(history.index.tolist(), [10, 11])
+        self.assertEqual(metadata["policy"], "pre_window_sequence_context_only")
+        self.assertEqual(metadata["rows"], 2)
+        self.assertEqual(metadata["date_max"], "2026-03-31")
+
+    def test_sequence_history_is_empty_when_window_has_no_lower_bound(self):
+        frame = pd.DataFrame({"date": ["2026-03-31"]})
+
+        history, metadata = build_sequence_history_context(frame, None)
+
+        self.assertTrue(history.empty)
+        self.assertEqual(metadata["policy"], "disabled")
+
+    def test_sequence_history_respects_research_history_floor(self):
+        frame = pd.DataFrame(
+            {
+                "date": ["2020-12-31", "2021-01-01", "2026-03-31"],
+            },
+            index=[10, 11, 12],
+        )
+
+        history, metadata = build_sequence_history_context(
+            frame,
+            "2026-04-01",
+            history_start_date="2021-01-01",
+        )
+
+        self.assertEqual(history.index.tolist(), [11, 12])
+        self.assertEqual(metadata["history_start_date"], "2021-01-01")
 
 
 if __name__ == "__main__":

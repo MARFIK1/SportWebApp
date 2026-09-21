@@ -33,6 +33,7 @@ from sofascore.paired_benchmark import (
     build_common_odds_sample,
 )
 from sofascore.training_window import (
+    build_sequence_history_context,
     filter_dataframe_to_date_range,
     parse_iso_date,
     validate_data_start_date,
@@ -42,6 +43,7 @@ from sofascore.training_window import (
 
 ALL_TARGETS = tuple(TARGET_CONFIGS)
 DEFAULT_TARGETS = ("result",)
+SEQUENCE_HISTORY_START_DATE = "2021-01-01"
 VARIANT_CONFIG = {
     "without_odds": {
         "feature_set": "pre_match_safe",
@@ -93,6 +95,13 @@ def parse_non_negative_int(value: str):
     return parsed
 
 
+def parse_positive_int(value: str):
+    parsed = parse_non_negative_int(value)
+    if parsed == 0:
+        raise argparse.ArgumentTypeError("must be greater than zero")
+    return parsed
+
+
 def parse_date(value: str):
     try:
         return parse_iso_date(value)
@@ -129,6 +138,16 @@ def parse_args():
         help=(
             "Use matches before this YYYY-MM-DD date for training and matches "
             "from this date onward for the untouched temporal test window."
+        ),
+    )
+    parser.add_argument(
+        "--minimum-holdout-rows",
+        type=parse_positive_int,
+        default=5,
+        help=(
+            "Minimum rows required in a fixed temporal test window. "
+            "Walk-forward runs may lower this for explicitly marked "
+            "low-sample folds."
         ),
     )
     parser.add_argument("--optuna-trials", type=parse_non_negative_int, default=50)
@@ -403,13 +422,18 @@ def main():
         os.environ.pop("SOFASCORE_ALLOW_AUTO_FEATURES", None)
 
     loader = UniversalPredictor(str(data_dir))
-    dataframe = loader.load_all_data()
-    if dataframe.empty:
+    source_dataframe = loader.load_all_data()
+    if source_dataframe.empty:
         print("No finished feature rows found.")
         return 3
     try:
+        lstm_history_frame, lstm_history_summary = build_sequence_history_context(
+            source_dataframe,
+            data_start_date,
+            history_start_date=SEQUENCE_HISTORY_START_DATE,
+        )
         dataframe, data_window = filter_dataframe_to_date_range(
-            dataframe,
+            source_dataframe,
             data_start_date=data_start_date,
             data_cutoff=data_cutoff,
         )
@@ -426,6 +450,13 @@ def main():
         )
     if test_start_date:
         print(f"Fixed temporal test window starts: {test_start_date.isoformat()}")
+    if not lstm_history_frame.empty:
+        print(
+            "LSTM sequence context: "
+            f"{lstm_history_summary['date_min']}.."
+            f"{lstm_history_summary['date_max']} "
+            f"({lstm_history_summary['rows']} rows; labels excluded)"
+        )
 
     sample_metadata = {
         "policy": (
@@ -471,6 +502,8 @@ def main():
         ),
         "data_cutoff": data_cutoff.isoformat() if data_cutoff else None,
         "test_start_date": test_start_date.isoformat() if test_start_date else None,
+        "minimum_holdout_rows": args.minimum_holdout_rows,
+        "lstm_sequence_history": lstm_history_summary,
         "optuna_trials": effective_optuna_trials,
         "optuna_trials_requested": args.optuna_trials,
         "optuna_seed": args.optuna_seed,
@@ -575,6 +608,10 @@ def main():
             ),
             model_scope=args.model_scope,
             capture_holdout_predictions=args.export_holdout_predictions,
+            minimum_holdout_rows=args.minimum_holdout_rows,
+            lstm_history_df=(
+                lstm_history_frame if not lstm_history_frame.empty else None
+            ),
         )
         if not results:
             print(f"No targets trained for {variant}.")

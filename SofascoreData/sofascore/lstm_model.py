@@ -213,26 +213,49 @@ else:
                 ),
             )
 
-        def build_sequences(self, df, y=None, meta=None, update_history=True):
-            """Build (home_seqs, away_seqs, valid_mask) from a DataFrame of features."""
-            team_matches = defaultdict(list)
+        @staticmethod
+        def _append_sequence_rows(team_matches, df, meta):
+            if df is None or df.empty:
+                return
 
-            dates = meta.get('date', pd.Series(index=df.index, dtype=str)) if meta else pd.Series(index=df.index, dtype=str)
+            meta = meta or {}
+            dates = meta.get('date', pd.Series(index=df.index, dtype=str))
+            home_teams = meta.get('home_team', pd.Series(dtype=str))
+            away_teams = meta.get('away_team', pd.Series(dtype=str))
 
             for idx in df.index:
                 row = df.loc[idx]
                 date_val = dates.loc[idx] if idx in dates.index else ''
-
-                home_team = meta.get('home_team', pd.Series(dtype=str)).get(idx, '') if meta and 'home_team' in meta else ''
-                away_team = meta.get('away_team', pd.Series(dtype=str)).get(idx, '') if meta and 'away_team' in meta else ''
-
-                home_feats = np.array([row.get(f, 0) for f in SEQUENCE_FEATURES_HOME], dtype=np.float32)
-                away_feats = np.array([row.get(f, 0) for f in SEQUENCE_FEATURES_AWAY], dtype=np.float32)
+                home_team = home_teams.get(idx, '')
+                away_team = away_teams.get(idx, '')
+                home_feats = np.array(
+                    [row.get(f, 0) for f in SEQUENCE_FEATURES_HOME],
+                    dtype=np.float32,
+                )
+                away_feats = np.array(
+                    [row.get(f, 0) for f in SEQUENCE_FEATURES_AWAY],
+                    dtype=np.float32,
+                )
 
                 if home_team:
                     team_matches[home_team].append((date_val, home_feats))
                 if away_team:
                     team_matches[away_team].append((date_val, away_feats))
+
+        def build_sequences(
+            self,
+            df,
+            y=None,
+            meta=None,
+            update_history=True,
+            history_df=None,
+            history_meta=None,
+        ):
+            """Build (home_seqs, away_seqs, valid_mask) from a DataFrame of features."""
+            team_matches = defaultdict(list)
+            dates = meta.get('date', pd.Series(index=df.index, dtype=str)) if meta else pd.Series(index=df.index, dtype=str)
+            self._append_sequence_rows(team_matches, history_df, history_meta)
+            self._append_sequence_rows(team_matches, df, meta)
 
             for team in team_matches:
                 team_matches[team].sort(key=lambda x: x[0])
@@ -261,9 +284,15 @@ else:
 
             return home_seqs, away_seqs, valid_mask
 
-        def fit(self, df, y, meta=None):
+        def fit(self, df, y, meta=None, history_df=None, history_meta=None):
             print("LSTM: building sequences...")
-            home_seqs, away_seqs, valid = self.build_sequences(df, y, meta)
+            home_seqs, away_seqs, valid = self.build_sequences(
+                df,
+                y,
+                meta,
+                history_df=history_df,
+                history_meta=history_meta,
+            )
             static_features = self.build_static_features(df)
 
             n_valid = valid.sum()
@@ -417,14 +446,31 @@ else:
                 'validation_sequences': int(len(val_idx)),
                 'selected_epochs': int(best_epoch),
                 'static_features': list(self.static_feature_names),
+                'history_context_rows': int(
+                    len(history_df) if history_df is not None else 0
+                ),
             }
             self._fitted = True
             return self
 
-        def fit_full(self, df, y, meta=None, epochs=None):
+        def fit_full(
+            self,
+            df,
+            y,
+            meta=None,
+            epochs=None,
+            history_df=None,
+            history_meta=None,
+        ):
             """Refit on all eligible pre-test sequences for deployment."""
             print("LSTM: building deployment sequences...")
-            home_seqs, away_seqs, valid = self.build_sequences(df, y, meta)
+            home_seqs, away_seqs, valid = self.build_sequences(
+                df,
+                y,
+                meta,
+                history_df=history_df,
+                history_meta=history_meta,
+            )
             static_features = self.build_static_features(df)
 
             n_valid = int(valid.sum())
@@ -516,6 +562,9 @@ else:
                 'sequences': n_valid,
                 'selected_epochs': selected_epochs,
                 'static_features': list(self.static_feature_names),
+                'history_context_rows': int(
+                    len(history_df) if history_df is not None else 0
+                ),
             }
             self._fitted = True
             print(

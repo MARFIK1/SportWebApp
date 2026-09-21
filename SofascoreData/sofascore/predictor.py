@@ -50,7 +50,11 @@ from sofascore.decision_policy import (
     normalize_probabilities,
     weighted_average_probabilities,
 )
-from sofascore.lstm_model import LSTMPredictor, HAS_TORCH, SEQ_LEN
+from sofascore.lstm_model import (
+    HAS_TORCH,
+    LSTMPredictor,
+    SEQ_LEN,
+)
 from sofascore.model_release import (
     MODEL_ARTIFACT_SCHEMA_VERSION,
     artifact_contract_from_manifest,
@@ -75,6 +79,26 @@ except ImportError:
 COMPETITION_TYPES = ['league', 'cups', 'european', 'international']
 DEFAULT_OPTUNA_SEED = 42
 LSTM_NO_VALID_TEST_SEQUENCES = 'no_valid_untouched_test_sequences'
+LSTM_INSUFFICIENT_ROW_HISTORY = 'insufficient_pre_match_team_history'
+
+
+def _lstm_feature_frame(source_df, indices, feature_names):
+    frame = source_df.reindex(index=indices, columns=list(feature_names))
+    return frame.apply(pd.to_numeric, errors='coerce').replace(
+        [np.inf, -np.inf],
+        np.nan,
+    ).fillna(0)
+
+
+def _lstm_sequence_meta(source_df, indices=None):
+    if indices is None:
+        indices = source_df.index
+    frame = source_df.reindex(index=indices)
+    return {
+        column: frame[column]
+        for column in ('date', 'home_team', 'away_team')
+        if column in frame.columns
+    }
 
 
 def _create_optuna_study(seed: int):
@@ -1914,7 +1938,9 @@ class UniversalPredictor:
                          model_scope: str = 'all',
                          optuna_seed: int = DEFAULT_OPTUNA_SEED,
                          hyperparameters_by_target: Optional[Dict[str, Dict]] = None,
-                         capture_holdout_predictions: bool = False) -> Dict:
+                         capture_holdout_predictions: bool = False,
+                         minimum_holdout_rows: int = 5,
+                         lstm_history_df: Optional[pd.DataFrame] = None) -> Dict:
         if model_scope not in MODEL_SCOPES:
             raise ValueError(
                 f"Unknown model scope '{model_scope}'. "
@@ -1969,6 +1995,8 @@ class UniversalPredictor:
                 optuna_seed,
                 (hyperparameters_by_target or {}).get(target),
                 capture_holdout_predictions,
+                minimum_holdout_rows,
+                lstm_history_df,
             )
             all_results[target] = results
             if target in self.training_stats:
@@ -2197,6 +2225,8 @@ class UniversalPredictor:
         avg_method: str,
         lstm_meta: Optional[Dict] = None,
         source_df: Optional[pd.DataFrame] = None,
+        lstm_history_df: Optional[pd.DataFrame] = None,
+        lstm_history_meta: Optional[Dict] = None,
         capture_holdout_predictions: bool = False,
     ) -> Dict:
         """Refit deployable estimators on every row before the untouched test holdout."""
@@ -2270,6 +2300,8 @@ class UniversalPredictor:
                         y_deployment_train,
                         meta=lstm_meta,
                         epochs=selected_epochs,
+                        history_df=lstm_history_df,
+                        history_meta=lstm_history_meta,
                     )
                     if not deployment_model._fitted:
                         raise ValueError('deployment LSTM did not produce a fitted model')
@@ -2279,6 +2311,8 @@ class UniversalPredictor:
                         X_full,
                         meta=lstm_meta,
                         update_history=False,
+                        history_df=lstm_history_df,
+                        history_meta=lstm_history_meta,
                     )
                     static_all = deployment_model.build_static_features(X_full)
                     train_count = len(X_deployment_train)
@@ -2340,6 +2374,7 @@ class UniversalPredictor:
                         'accepts_raw_features': True,
                         'test_excluded': True,
                         'test_sequences': int(valid_test.sum()),
+                        'test_rows_without_sequence': int((~valid_test).sum()),
                         'probability_calibration': {
                             'status': 'not_supported',
                             'rows': 0,
@@ -2361,6 +2396,11 @@ class UniversalPredictor:
                             class_labels,
                             class_names,
                         )
+                        for position in np.flatnonzero(~valid_test):
+                            prediction_rows[position]['predictions'][name] = {
+                                'available': False,
+                                'reason': LSTM_INSUFFICIENT_ROW_HISTORY,
+                            }
                     model_data['deployment_model'] = deployment_model
                     model_data['deployment_metrics'] = deployment_metrics
                     model_data['deployment_metadata'] = metadata
@@ -2613,6 +2653,8 @@ class UniversalPredictor:
         optuna_seed: int = DEFAULT_OPTUNA_SEED,
         fixed_hyperparameters: Optional[Dict[str, Dict]] = None,
         capture_holdout_predictions: bool = False,
+        minimum_holdout_rows: int = 5,
+        lstm_history_df: Optional[pd.DataFrame] = None,
     ) -> Dict:
         config = TARGET_CONFIGS[target]
         is_regression = config.get('task') == 'regression'
@@ -2642,7 +2684,7 @@ class UniversalPredictor:
                     dates,
                     cutoff=test_start_date,
                     min_train_rows=5,
-                    min_holdout_rows=5,
+                    min_holdout_rows=minimum_holdout_rows,
                 )
                 validation_strategy = 'fixed_temporal_window'
             else:
@@ -3419,6 +3461,8 @@ class UniversalPredictor:
             print(f"    Stacking: acc={acc_stack:.1%} f1={f1_stack:.1%} [{stack_time:.1f}s, pred={pred_time_st:.1f}ms]")
 
         unavailable_models = {}
+        lstm_history = None
+        lstm_history_meta = None
         if model_scope == 'all' and HAS_TORCH and not is_regression:
             try:
                 lstm_static_features = [
@@ -3431,16 +3475,26 @@ class UniversalPredictor:
                     epochs=50,
                     static_feature_names=lstm_static_features,
                 )
-                lstm_meta = dict(meta)
-                for col in ['home_team', 'away_team']:
-                    if col in df.columns:
-                        lstm_meta[col] = df[col].loc[X_model_train.index]
+                lstm_meta = _lstm_sequence_meta(df)
+                if lstm_history_df is not None and not lstm_history_df.empty:
+                    lstm_history = _lstm_feature_frame(
+                        lstm_history_df,
+                        lstm_history_df.index,
+                        X_model_train.columns,
+                    )
+                    lstm_history_meta = _lstm_sequence_meta(lstm_history_df)
 
                 proc = psutil.Process()
                 mem_before_lstm = proc.memory_info().rss / 1024 / 1024
                 cpu_before_lstm = proc.cpu_times()
                 t0 = time.time()
-                lstm.fit(X_model_train, y_model_train, meta=lstm_meta)
+                lstm.fit(
+                    X_model_train,
+                    y_model_train,
+                    meta=lstm_meta,
+                    history_df=lstm_history,
+                    history_meta=lstm_history_meta,
+                )
                 lstm_time = time.time() - t0
                 cpu_after_lstm = proc.cpu_times()
                 cpu_lstm_s = (cpu_after_lstm.user - cpu_before_lstm.user) + (cpu_after_lstm.system - cpu_before_lstm.system)
@@ -3455,12 +3509,12 @@ class UniversalPredictor:
                     os.unlink(tmp_path)
 
                     X_full = pd.concat([X_model_train, X_test])
-                    lstm_full_meta = dict(meta)
-                    for col in ['home_team', 'away_team']:
-                        if col in df.columns:
-                            lstm_full_meta[col] = df[col].loc[X_full.index]
                     home_seqs_all, away_seqs_all, valid_all = lstm.build_sequences(
-                        X_full, meta=lstm_full_meta, update_history=False
+                        X_full,
+                        meta=lstm_meta,
+                        update_history=False,
+                        history_df=lstm_history,
+                        history_meta=lstm_history_meta,
                     )
                     static_all = lstm.build_static_features(X_full)
                     n_tr = len(X_model_train)
@@ -3549,10 +3603,7 @@ class UniversalPredictor:
             except Exception as e:
                 print(f"LSTM: error ({e})")
 
-        lstm_deployment_meta = dict(meta)
-        for col in ['home_team', 'away_team']:
-            if col in df.columns:
-                lstm_deployment_meta[col] = df[col]
+        lstm_deployment_meta = _lstm_sequence_meta(df)
 
         deployment_refit_summary = self._fit_deployment_classification_models(
             target=target,
@@ -3569,6 +3620,8 @@ class UniversalPredictor:
             avg_method=avg_method,
             lstm_meta=lstm_deployment_meta,
             source_df=df,
+            lstm_history_df=lstm_history,
+            lstm_history_meta=lstm_history_meta,
             capture_holdout_predictions=capture_holdout_predictions,
         )
         for name, availability in unavailable_models.items():

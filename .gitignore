@@ -8,6 +8,9 @@
 
 # testing
 /coverage
+/.tmp/
+/tmp/
+/output/
 
 # next.js
 /.next/
