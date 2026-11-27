@@ -113,6 +113,20 @@ Typical workflow:
 4. `predict_today.py` writes daily reports
 5. the frontend reads reports and model metadata from `.data` or `SofascoreData`
 
+For new forecasts, a match can have two optional `prematch_forecasts` entries:
+`before_lineups` and `confirmed_lineups`. Each contains the first recorded
+odds-free consensus for 1X2 (`result`), BTTS and total goals at that stage,
+its event ID, UTC generation/recording/kickoff times and the model artifact
+used for each market. Classification probabilities are percentages; total
+goals is a predicted count. A missing market is `null`, not zero. The stage
+describes lineup availability; `model_context` says whether a market used it.
+
+Only a fresh run recorded before a known kickoff can create a version.
+The write-once files in `reports/.forecast-history/<event_id>/` survive daily
+report rebuilds; back them up with the reports. A result update only settles
+the existing match. Legacy reports without versions remain unverified. Count
+matches by event ID, not by the number of forecasts.
+
 Common Python commands:
 
 ```bash

@@ -40,6 +40,7 @@ MODELS_DIR = Path(os.environ.get('SOFASCORE_MODELS_DIR', DATA_DIR / 'models')).r
 sys.path.insert(0, str(SCRIPT_DIR))
 
 from sofascore.features import MLFeatureGenerator
+from sofascore.forecast_history import sync_forecast_history
 from sofascore.card_settlement import (
     CARD_PROFILE_FIELD, LEGACY_CARD_PROFILE, PL_CARD_PROFILE, card_profile, settle_match_cards,
 )
@@ -4417,6 +4418,7 @@ def refresh_report_lineup_predictions(
     source_matches: List[Dict],
     predictors: Dict[str, object],
     now_timestamp: Optional[float] = None,
+    fresh_results: Optional[List[Dict]] = None,
 ) -> int:
     source_by_key = {}
     for source_match in source_matches:
@@ -4460,7 +4462,11 @@ def refresh_report_lineup_predictions(
         result = _find_by_keys(results_by_key, _source_match_keys(source_match))
         if not result or not _prediction_payload_uses_confirmed_lineup(result):
             continue
+        if _report_match_prediction_locked(match_entry, source_match, report.get('date', ''), now_timestamp):
+            continue
         _apply_prediction_result_to_report_match(match_entry, result)
+        if fresh_results is not None:
+            fresh_results.append(result)
         updated += 1
 
     if updated:
@@ -4581,6 +4587,12 @@ def predict_matches(matches: list, predictors: Dict[str, object]) -> list:
 
         results.append({
             'match': match,
+            'forecast_generated_timestamp': time.time(),
+            'confirmed_lineups_available': confirmed_lineup_features or _is_complete_confirmed_lineup(
+                (match_lineups or {}).get(str(match.get('event_id')))
+                or (match_lineups or {}).get(match.get('event_id'))
+                or match.get('match_lineups')
+            ),
             'default_prediction_variant': default_variant,
             'prediction_variants': prediction_variants,
             'predictions': default_payload['predictions'],
@@ -5439,6 +5451,8 @@ def update_report_with_results(
     report: Dict,
     new_results: List[Dict],
     now_timestamp: Optional[float] = None,
+    *,
+    applied_results: Optional[List[Dict]] = None,
 ) -> Dict:
     new_by_key = {}
     for r in new_results:
@@ -5492,6 +5506,8 @@ def update_report_with_results(
         if prediction_locked:
             continue
 
+        if applied_results is not None:
+            applied_results.append(r)
         serialized_predictions = _serialize_result_prediction_data(r, match.get('actual_result'))
         match['predictions'] = serialized_predictions['predictions']
         match['consensus'] = serialized_predictions['consensus']
@@ -5549,6 +5565,8 @@ def update_report_with_results(
         new_entry.update(actual_fields)
         new_entry.update(_serialize_result_prediction_data(r, actual_result))
         report['matches'].append(new_entry)
+        if applied_results is not None:
+            applied_results.append(r)
     report_date = report.get('date', '')
     _drop_excluded_daily_report_entries(report)
     if report_date:
@@ -5597,10 +5615,11 @@ def _atomic_write_json(path: Path, data: Dict):
                 pass
 
 
-def save_report(report: Dict, target_date: str):
+def save_report(report: Dict, target_date: str, *, fresh_results=()):
     """Save report to file (remove old one if status changed)."""
     target_date = validate_target_date(target_date)
     date_dir = _date_dir(target_date)
+    sync_forecast_history(report, REPORTS_DIR, fresh_results)
 
     status = report['status']
     new_path = date_dir / f"predictions_{status}.json"
@@ -5844,16 +5863,18 @@ def main():
 
         source_matches = find_matches_for_date(target_date)
         predictors = load_models()
+        fresh_results = []
         refreshed = refresh_report_lineup_predictions(
             existing_report,
             source_matches,
             predictors,
+            fresh_results=fresh_results,
         )
         if refreshed:
             if args.no_report:
                 print('Lineup refresh completed; report not saved (--no-report).')
                 return
-            report_path = save_report(existing_report, target_date)
+            report_path = save_report(existing_report, target_date, fresh_results=fresh_results)
             print(f'Report updated: {report_path}')
             return
 
@@ -5887,11 +5908,13 @@ def main():
             for key in _source_match_keys(r['match']):
                 results_by_key.setdefault(key, r)
 
+        applied = []
         for match_entry in existing_report.get('matches', []):
             r = _find_by_keys(results_by_key, _report_match_keys(match_entry))
-            if not r:
+            if not r or _report_match_prediction_locked(match_entry, r['match'], target_date):
                 continue
             _apply_prediction_result_to_report_match(match_entry, r)
+            applied.append(r)
 
 
         _drop_excluded_daily_report_entries(existing_report)
@@ -5899,7 +5922,7 @@ def main():
         if args.no_report:
             print("Re-prediction completed; report not saved (--no-report).")
             return
-        report_path = save_report(existing_report, target_date)
+        report_path = save_report(existing_report, target_date, fresh_results=applied)
         print(f"Report updated: {report_path}")
         return
 
@@ -6053,17 +6076,16 @@ def main():
         
         existing_report = load_existing_report(target_date)
         
-        if existing_report and args.update:
-            print(f"Updating existing report...")
-            report = update_report_with_results(existing_report, results)
-        elif existing_report:
+        if existing_report:
             print(f"Found existing report - updating...")
-            report = update_report_with_results(existing_report, results)
+            applied = []
+            report = update_report_with_results(existing_report, results, applied_results=applied)
         else:
             print(f"Creating new report...")
             report = create_report_from_results(results, target_date)
+            applied = results
         
-        report_path = save_report(report, target_date)
+        report_path = save_report(report, target_date, fresh_results=applied)
         print(f"Report saved: {report_path}")
         
         analysis_map = {}

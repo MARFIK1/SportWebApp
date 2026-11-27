@@ -2,6 +2,7 @@ import copy
 import json
 import tempfile
 import unittest
+from datetime import datetime
 from pathlib import Path
 from unittest.mock import patch
 
@@ -210,7 +211,8 @@ class PipelineAccessTests(unittest.TestCase):
             } for event_id in (1, 2, 3)]
             scraper = PartiallyBlockedLineupScraper()
 
-            with patch('sofascore.pipeline.time.sleep'):
+            with patch('sofascore.pipeline.time.sleep'), patch('sofascore.pipeline.datetime', wraps=datetime) as clock:
+                clock.now.return_value = datetime(2026, 8, 20)
                 result = scrape_player_data_incremental(
                     scraper,
                     manager,

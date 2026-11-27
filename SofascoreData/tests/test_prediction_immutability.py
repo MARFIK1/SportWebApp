@@ -1,4 +1,8 @@
 import copy
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
@@ -151,6 +155,104 @@ class PredictionLockTests(unittest.TestCase):
             REPORT_DATE,
             NOW,
         ))
+
+
+class ForecastHistoryTests(unittest.TestCase):
+    def setUp(self):
+        self.directory = Path(self.enterContext(TemporaryDirectory()))
+        self.enterContext(patch.object(predict_today, 'REPORTS_DIR', self.directory))
+        self.enterContext(patch.object(predict_today, '_build_canonical_raw_event_index', return_value={}))
+        self.enterContext(patch.object(predict_today, '_report_match_included_in_daily', return_value=True))
+        self.kickoff = datetime.fromisoformat(REPORT_DATE + 'T18:00:00+00:00').timestamp()
+        self.clock = self.enterContext(patch('time.time', return_value=self.kickoff - 8 * 3600))
+
+    def forecast(self, percent, confirmed=False):
+        match = _source_match(17, 'upcoming', self.kickoff)
+        if confirmed:
+            match['match_lineups'] = {'confirmed': True, **{
+                side: {'starters': list(range(11))} for side in ('home', 'away')
+            }}
+        result = _fresh_result(match)
+        result.update(forecast_generated_timestamp=self.clock.return_value - 1,
+                      confirmed_lineups_available=confirmed)
+        variant = result['prediction_variants']['without_odds']
+        variant.update(lineup_model_used=confirmed, artifact={'artifact_id': 'base', 'release_id': 'v1'},
+                       model_context_by_target={'btts': 'confirmed_lineup' if confirmed else 'baseline'})
+        if confirmed:
+            variant['model_artifacts_by_target'] = {'btts': {'artifact_id': 'lineup', 'release_id': 'v2'}}
+        result['market_predictions'] = variant['market_predictions'] = {
+            'btts': {'consensus': {'prediction': 'YES', 'avg_probabilities': {'YES': percent, 'NO': 100-percent}}},
+            'total_goals': {'consensus': {'prediction': 2.4}},
+        }
+        return result
+
+    def test_both_versions_survive_retries_reload_and_settlement_counted_once(self):
+        morning = self.forecast(64)
+        report = predict_today.create_report_from_results([morning], REPORT_DATE)
+        predict_today.save_report(report, REPORT_DATE, fresh_results=[morning])
+        self.clock.return_value += 60
+        predict_today.save_report(report, REPORT_DATE, fresh_results=[self.forecast(99)])
+        report = predict_today.load_existing_report(REPORT_DATE)
+        self.clock.return_value = self.kickoff - 3600
+        confirmed = self.forecast(55, confirmed=True)
+        applied = []
+        with patch.object(predict_today, 'predict_matches', return_value=[confirmed]):
+            updated = predict_today.refresh_report_lineup_predictions(
+                report, [confirmed['match']], {}, fresh_results=applied)
+        self.assertEqual(updated, 1)
+        predict_today.save_report(report, REPORT_DATE, fresh_results=applied)
+        directory = self.directory / '.forecast-history' / '17'
+        originals = {p.name: p.read_bytes() for p in directory.iterdir()}
+        self.assertEqual(set(originals), {'before_lineups.json', 'confirmed_lineups.json'})
+
+        self.clock.return_value = self.kickoff + 7200
+        late = self.forecast(100, confirmed=True)
+        late['match'].update(status='finished', result='D', score='1-1')
+        for _ in range(2):
+            report = predict_today.load_existing_report(REPORT_DATE)
+            updated = predict_today.update_report_with_results(report, [late])
+            path = predict_today.save_report(updated, REPORT_DATE, fresh_results=[late])
+        final = json.loads(path.read_text(encoding='utf-8'))
+        self.assertEqual(final['summary']['finished_matches'], 1)
+        self.assertEqual(final['summary']['total_matches'], 1)
+        entry, = final['matches']
+        self.assertEqual((entry['actual_result'], entry['actual_score']), ('DRAW', '1-1'))
+        versions = entry['prematch_forecasts']
+        for stage, percent, artifact, hours in [('before_lineups', 64, 'base', 8), ('confirmed_lineups', 55, 'lineup', 1)]:
+            record = versions[stage]
+            btts = record['markets']['btts']
+            self.assertEqual((btts['probabilities_pct']['YES'], btts['artifact_id']), (percent, artifact))
+            self.assertEqual(record['markets']['total_goals']['prediction'], 2.4)
+            self.assertEqual(record['markets']['result']['probabilities_pct']['DRAW'], 20)
+            self.assertEqual(record['event_id'], 17)
+            self.assertEqual(record['recorded_at'], datetime.fromtimestamp(
+                self.kickoff - hours * 3600, timezone.utc).isoformat().replace('+00:00', 'Z'))
+        self.assertEqual(originals, {p.name: p.read_bytes() for p in directory.iterdir()})
+
+    def test_legacy_save_and_unverified_forecasts_never_create_history(self):
+        forecast = self.forecast(64)
+        report = predict_today.create_report_from_results([forecast], REPORT_DATE)
+        predict_today.save_report(report, REPORT_DATE)
+        for key, value in [('start_timestamp', None), ('status', 'inprogress'), ('event_id', '../17')]:
+            invalid = copy.deepcopy(forecast)
+            invalid['match'][key] = value
+            predict_today.save_report(report, REPORT_DATE, fresh_results=[invalid])
+        self.clock.return_value = self.kickoff
+        predict_today.save_report(report, REPORT_DATE, fresh_results=[forecast])
+        self.assertNotIn('prematch_forecasts', predict_today.load_existing_report(REPORT_DATE)['matches'][0])
+        self.assertFalse((self.directory / '.forecast-history').exists())
+
+    def test_first_seen_after_lineups_does_not_invent_a_morning_forecast(self):
+        confirmed = self.forecast(55, confirmed=True)
+        confirmed['prediction_variants']['without_odds']['market_predictions'].pop('total_goals')
+        report = predict_today.create_report_from_results([confirmed], REPORT_DATE)
+        predict_today.save_report(report, REPORT_DATE, fresh_results=[confirmed])
+        later = self.forecast(77)
+        rebuilt = predict_today.create_report_from_results([later], REPORT_DATE)
+        predict_today.save_report(rebuilt, REPORT_DATE, fresh_results=[later])
+        versions = predict_today.load_existing_report(REPORT_DATE)['matches'][0]['prematch_forecasts']
+        self.assertEqual(set(versions), {'confirmed_lineups'})
+        self.assertIsNone(versions['confirmed_lineups']['markets']['total_goals'])
 
 
 class UpdateReportImmutabilityTests(unittest.TestCase):
