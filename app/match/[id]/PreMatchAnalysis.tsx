@@ -2,6 +2,7 @@
 
 import { useLanguage } from "@/app/components/common/LanguageProvider";
 import type { AnalysisMatch } from "@/types/predictions";
+import MatchDisclosure from "./MatchDisclosure";
 
 interface PreMatchAnalysisProps {
     analysis: AnalysisMatch;
@@ -26,32 +27,27 @@ function FormSequence({ value }: { value: string }) {
 
 export default function PreMatchAnalysis({ analysis }: PreMatchAnalysisProps) {
     const { t } = useLanguage();
+    const corners = analysis.corners?.home.n > 0 && analysis.corners?.away.n > 0 && Number.isFinite(analysis.corners.expected_total);
+    const cards = analysis.cards?.home.n > 0 && analysis.cards?.away.n > 0 && Number.isFinite(analysis.cards.expected_total);
+    const xg = analysis.data_quality?.goals_source === "xg" && Number.isFinite(analysis.goals.expected_goals_home) && Number.isFinite(analysis.goals.expected_goals_away);
+    if (!corners && !cards && !xg && !analysis.form?.home && !analysis.form?.away) return null;
 
     return (
-        <section className="rounded-2xl bg-white p-4 dark:bg-gray-900/50 sm:p-6">
-            <h3 className="mb-4 text-sm font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
-                {t("pre_match_analysis")}
-            </h3>
+        <MatchDisclosure label={t("pre_match_analysis")}>
             <div className="space-y-3 text-sm">
-                {analysis.goals?.btts_pct != null && (
+                {xg && (
                     <div className="flex justify-between gap-3">
-                        <span className="min-w-0 text-gray-500 dark:text-gray-400">{t("btts_probability")}</span>
-                        <span className="shrink-0 font-semibold text-gray-900 dark:text-white">{analysis.goals.btts_pct.toFixed(0)}%</span>
+                        <span>{t("expected_goals")} · {t("home_short")} / {t("away_short")}</span>
+                        <span className="font-semibold tabular-nums">{analysis.goals.expected_goals_home.toFixed(2)} / {analysis.goals.expected_goals_away.toFixed(2)}</span>
                     </div>
                 )}
-                {analysis.goals?.over_2_5_pct != null && (
-                    <div className="flex justify-between gap-3">
-                        <span className="min-w-0 text-gray-500 dark:text-gray-400">{t("over_25")}</span>
-                        <span className="shrink-0 font-semibold text-gray-900 dark:text-white">{analysis.goals.over_2_5_pct.toFixed(0)}%</span>
-                    </div>
-                )}
-                {analysis.corners?.expected_total != null && (
+                {corners && (
                     <div className="flex justify-between gap-3">
                         <span className="min-w-0 text-gray-500 dark:text-gray-400">{t("expected_corners")}</span>
                         <span className="shrink-0 font-semibold text-gray-900 dark:text-white">{analysis.corners.expected_total.toFixed(1)}</span>
                     </div>
                 )}
-                {analysis.cards?.expected_total != null && (
+                {cards && (
                     <div className="flex justify-between gap-3">
                         <span className="min-w-0 text-gray-500 dark:text-gray-400">{t("expected_cards")}</span>
                         <span className="shrink-0 font-semibold text-gray-900 dark:text-white">{analysis.cards.expected_total.toFixed(1)}</span>
@@ -70,6 +66,6 @@ export default function PreMatchAnalysis({ analysis }: PreMatchAnalysisProps) {
                     </div>
                 )}
             </div>
-        </section>
+        </MatchDisclosure>
     );
 }

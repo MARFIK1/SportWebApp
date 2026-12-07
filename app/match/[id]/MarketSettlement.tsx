@@ -8,6 +8,7 @@ import {
     type MarketSettlementKey,
 } from "@/app/util/predictions/marketSettlement";
 import { useMatchPredictionVariant } from "./MatchPredictionVariantProvider";
+import MatchDisclosure from "./MatchDisclosure";
 
 function marketLabel(key: MarketSettlementKey, t: (key: string) => string): string {
     if (key === "result") return "1X2";
@@ -94,10 +95,11 @@ export default function MarketSettlement() {
         match,
         consensus: bundle.consensus,
         marketPredictions: bundle.marketPredictions,
-    });
+    }).filter(row => row.key !== "result" && row.key !== "btts" && row.status !== "unavailable");
+    if (!settlements.length) return null;
 
     return (
-        <section className="mb-6 overflow-hidden rounded-2xl border border-gray-200 bg-white dark:border-white/10 dark:bg-gray-900/50">
+        <MatchDisclosure label={t("market_settlement")}>
             <div className="flex flex-wrap items-end justify-between gap-3 border-b border-gray-200 px-4 py-4 dark:border-white/10 sm:px-6">
                 <div>
                     <p className="text-[11px] font-bold uppercase tracking-[0.22em] text-emerald-400">{t("post_match_review")}</p>
@@ -154,6 +156,6 @@ export default function MarketSettlement() {
                     </div>
                 ))}
             </div>
-        </section>
+        </MatchDisclosure>
     );
 }

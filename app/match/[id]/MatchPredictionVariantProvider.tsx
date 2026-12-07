@@ -31,7 +31,10 @@ interface MatchPredictionVariantContextValue {
 const MatchPredictionVariantContext = createContext<MatchPredictionVariantContextValue | null>(null);
 
 function hasVariant(match: PredictionMatch, variant: PredictionVariantKey): boolean {
-    return Boolean(match.prediction_variants?.[variant]);
+    const data = match.prediction_variants?.[variant];
+    return !!data && (data.consensus?.prediction != null ||
+        Object.values(data.predictions).some(p => p?.prediction != null) ||
+        Object.values(data.market_predictions ?? {}).some(m => m?.consensus?.prediction != null));
 }
 
 function getAvailableVariants(match: PredictionMatch): PredictionVariantKey[] {
@@ -44,9 +47,6 @@ function getAvailableVariants(match: PredictionMatch): PredictionVariantKey[] {
 }
 
 function getInitialVariant(match: PredictionMatch): PredictionVariantKey {
-    if (match.default_prediction_variant && hasVariant(match, match.default_prediction_variant)) {
-        return match.default_prediction_variant;
-    }
     if (hasVariant(match, "without_odds")) return "without_odds";
     if (hasVariant(match, "with_odds")) return "with_odds";
     return "without_odds";
@@ -59,7 +59,7 @@ function getBundle(match: PredictionMatch, activeVariant: PredictionVariantKey):
         return {
             consensus: selectedVariant.consensus,
             marketPredictions: selectedVariant.market_predictions,
-            models: Object.entries(selectedVariant.predictions) as [string, ModelPrediction][],
+            models: Object.entries(selectedVariant.predictions).filter(([name, p]) => name !== "consensus" && p?.prediction != null),
             oddsUsed: selectedVariant.odds_used,
             skippedTargets: selectedVariant.skipped_targets ?? [],
         };

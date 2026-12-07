@@ -74,7 +74,6 @@ export default function PredictionTriangle({ homeTeam, awayTeam, actualResult }:
 
     const consensusPoint = probabilityToPoint(bundle.consensus?.avg_probabilities);
     const consensusPrediction = bundle.consensus?.prediction ?? null;
-    const consensusProbabilities = bundle.consensus?.avg_probabilities ?? null;
     const actualPoint = actualResult ? VERTICES[actualResult] : null;
 
     return (
@@ -133,18 +132,6 @@ export default function PredictionTriangle({ homeTeam, awayTeam, actualResult }:
                 </svg>
 
                 <div className="min-w-0 space-y-4">
-                    {consensusProbabilities && (
-                        <div className="grid grid-cols-3 gap-2">
-                            {(["HOME", "DRAW", "AWAY"] as MatchResult[]).map((outcome) => (
-                                <div key={outcome} className="min-w-0 rounded-xl bg-gray-50 p-2.5 dark:bg-gray-800/50 sm:p-3">
-                                    <div className="truncate text-[9px] font-bold uppercase tracking-[0.12em] text-gray-500 dark:text-gray-400 sm:text-[10px] sm:tracking-[0.16em]">{outcomeLabel(outcome, homeTeam, awayTeam, t)}</div>
-                                    <div className={`mt-1 text-xl font-black sm:text-2xl ${outcome === "HOME" ? "text-emerald-400" : outcome === "AWAY" ? "text-blue-400" : "text-amber-300"}`}>
-                                        {(consensusProbabilities[outcome] ?? 0).toFixed(0)}%
-                                    </div>
-                                </div>
-                            ))}
-                        </div>
-                    )}
                     <div className="flex flex-wrap gap-2 rounded-xl border border-white/10 bg-gray-50 p-3 dark:bg-gray-800/50">
                         <div className="flex items-center gap-2 text-xs font-semibold text-gray-600 dark:text-gray-300">
                             <span className="h-2.5 w-2.5 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-gray-900" />
@@ -158,13 +145,12 @@ export default function PredictionTriangle({ homeTeam, awayTeam, actualResult }:
                         )}
                     </div>
                     <div className="grid gap-2 sm:grid-cols-2">
-                        {plottedModels.map(({ name, color, confidence }) => (
+                        {plottedModels.map(({ name, color }) => (
                             <div key={name} className="flex items-center justify-between gap-2 rounded-xl bg-gray-50 px-3 py-2.5 text-sm dark:bg-gray-800/50">
                                 <div className="flex min-w-0 items-center gap-2">
                                     <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: color }} />
                                     <span className="truncate font-bold text-gray-800 dark:text-gray-100">{name}</span>
                                 </div>
-                                <span className="font-black text-gray-600 dark:text-gray-200">{confidence.toFixed(0)}%</span>
                             </div>
                         ))}
                     </div>

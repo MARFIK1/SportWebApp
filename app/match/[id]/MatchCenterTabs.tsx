@@ -81,20 +81,8 @@ export default function MatchCenterTabs({
     if (!activeTab) return null;
 
     return (
-        <section className="mt-6" aria-labelledby="match-center-title">
-            <div className="mb-3 flex items-center justify-between gap-4">
-                <div>
-                    <p className="text-[11px] font-bold uppercase tracking-[0.22em] text-emerald-400">
-                        {t("match_center")}
-                    </p>
-                    <h2 id="match-center-title" className="mt-1 text-lg font-black text-gray-900 dark:text-white sm:text-xl">
-                        {activeTab.label}
-                    </h2>
-                </div>
-                <span className="hidden text-xs font-semibold text-gray-500 dark:text-gray-400 sm:block">
-                    {t("match_center_hint")}
-                </span>
-            </div>
+        <details className="mt-2">
+            <summary className="cursor-pointer py-3 font-semibold">{t("match_more_details")}</summary>
 
             <div
                 role="tablist"
@@ -134,6 +122,6 @@ export default function MatchCenterTabs({
             >
                 {activeTab.content}
             </div>
-        </section>
+        </details>
     );
 }

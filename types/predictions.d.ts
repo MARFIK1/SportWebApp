@@ -129,6 +129,8 @@ export interface OddsAvailability {
 }
 
 export interface PredictionMatch {
+    start_timestamp?: number | null;
+    prematch_forecasts?: Partial<Record<"before_lineups" | "confirmed_lineups", PrematchForecast>>;
     id: string;
     event_id?: number | null;
     league: string;
@@ -168,6 +170,19 @@ export interface PredictionMatch {
     default_prediction_variant?: PredictionVariantKey;
     prediction_variants?: Partial<Record<PredictionVariantKey, PredictionVariant>>;
     odds_availability?: OddsAvailability;
+}
+
+interface RecordedMarket {
+    prediction: number | string | null;
+    probabilities_pct: Record<string, number> | null;
+}
+
+export interface PrematchForecast {
+    generated_at?: string;
+    kickoff_at?: string;
+    recorded_at: string;
+    variant: "without_odds";
+    markets: Record<"result" | "btts" | "total_goals", RecordedMarket | null>;
 }
 
 export interface ModelAccuracy {

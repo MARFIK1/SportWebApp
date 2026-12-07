@@ -268,6 +268,7 @@ export default function MatchCard({
                 </div>
             </div>
 
+            {!prediction && <p className="mt-4 text-sm text-gray-500 dark:text-gray-400">{t("no_result_forecast")}</p>}
             {prediction && (
                 <div className="mt-4 rounded-2xl border border-gray-200 bg-gray-50/80 p-3 dark:border-white/10 dark:bg-black/20">
                     <div className="flex min-w-0 items-center justify-between gap-2">

@@ -54,7 +54,7 @@ function cardsForMarket(match: PredictionMatch, market: MarketPrediction | undef
         : null;
 }
 
-function selectedProbability(
+export function selectedProbability(
     prediction: string | null,
     probabilities: Record<string, number> | undefined,
 ): number | null {

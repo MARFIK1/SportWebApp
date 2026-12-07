@@ -1,4 +1,4 @@
-import { findPredictionMatch, repairMatchAnalysis, resolveMatchDisplayState } from "@/app/match/[id]/matchData";
+import { findPredictionMatch, hasMatchForecast, repairMatchAnalysis, resolveMatchDisplayState } from "@/app/match/[id]/matchData";
 import { normalizePredictionMatchResult, resolvePredictionMatchResult } from "@/app/util/predictions/matchResult";
 import type { AnalysisMatch, ConsensusPrediction, ModelPrediction, PredictionMatch, PredictionReport } from "@/types/predictions";
 import type { SofascoreMatch } from "@/types/sofascore";
@@ -146,6 +146,16 @@ function sparseAnalysis(): AnalysisMatch {
 }
 
 describe("match page data contracts", () => {
+    it("does not mistake a settled result for a forecast, but keeps a real zero-goal forecast", () => {
+        const match = predictionMatch({ status: "finished", actual_result: "AWAY", actual_score: "0-1" });
+        delete match.predictions.LightGBM;
+        match.predictions.consensus.prediction = null;
+        expect(hasMatchForecast(match)).toBe(false);
+        match.market_predictions = { total_goals: {
+            models: {}, consensus: { prediction: 0, avg_probabilities: {}, agreement: null, agreement_pct: null },
+        } };
+        expect(hasMatchForecast(match)).toBe(true);
+    });
     it("uses the prediction report result for a finished match when the source dataset is stale", () => {
         const sourceMatch = sofascoreMatch({
             status: "notstarted",

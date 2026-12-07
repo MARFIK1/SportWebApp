@@ -23,7 +23,7 @@ interface LeagueSectionProps {
 }
 
 function getLeagueAccuracy(matches: PredictionMatch[]): { correct: number; total: number } | null {
-    const finished = matches.filter((m) => isFinishedMatchStatus(m.status) && m.actual_result);
+    const finished = matches.filter((m) => isFinishedMatchStatus(m.status) && m.actual_result && m.predictions.consensus?.prediction);
     if (finished.length === 0) return null;
 
     let correct = 0;

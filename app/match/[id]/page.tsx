@@ -7,26 +7,28 @@ import type { SofascoreMatch } from "@/types/sofascore";
 import type { PredictionMatch, PredictionReport } from "@/types/predictions";
 import CompactLeagueTable from "./CompactLeagueTable";
 import MatchPredictions from "./MatchPredictions";
+import MatchForecastSummary from "./MatchForecastSummary";
 import TeamLogo from "@/app/components/common/TeamLogo";
 import MatchStatistics from "./MatchStatistics";
-import { getServerT } from "@/app/util/i18n/getLocale";
+import { getServerLocale } from "@/app/util/i18n/getLocale";
+import { getTranslations } from "@/app/util/i18n/translations";
 import { normalizeReportDate } from "@/app/util/data/dateUtils";
 import { isFinishedMatchStatus } from "@/app/util/data/matchStatus";
 import MatchPredictionVariantProvider from "./MatchPredictionVariantProvider";
-import MatchPredictionSidebar from "./MatchPredictionSidebar";
+import OtherForecastMarkets from "./OtherForecastMarkets";
+import LeagueForm from "./LeagueForm";
 import MatchHistoryTabs, { type MatchHistoryItem } from "./MatchHistoryTabs";
 import PostMatchInsights from "./PostMatchInsights";
 import MarketSettlement from "./MarketSettlement";
-import PredictionExplanation from "./PredictionExplanation";
 import PredictionTriangle from "./PredictionTriangle";
 import TeamRadar from "./TeamRadar";
 import MatchTimeline from "./MatchTimeline";
 import MatchLineups from "./MatchLineups";
-import MatchCenterTabs from "./MatchCenterTabs";
+import MatchDisclosure from "./MatchDisclosure";
 import PreMatchAnalysis from "./PreMatchAnalysis";
 import TournamentContext from "./TournamentContext";
 import { computeWorldCupBracketSlots, detectWorldCupFormat } from "./bracketConfig";
-import { findPredictionMatch, repairMatchAnalysis, resolveMatchDisplayState } from "./matchData";
+import { findPredictionMatch, hasMatchForecast, repairMatchAnalysis, resolveMatchDisplayState } from "./matchData";
 import { parseScorePair, resolveSofascoreMatchResult } from "@/app/util/predictions/matchResult";
 import { buildWorldCupSlotCandidatePairs, candidatePairForWinnerPlaceholder, formatWorldCupSlotCandidatePair, resolveWorldCupCandidatePlaceholderName, resolveWorldCupPredictionMatches, type WorldCupSlotCandidatePair } from "@/app/util/predictions/worldCupSlotResolver";
 
@@ -75,7 +77,7 @@ function buildMatchStats(m: SofascoreMatch): { type: string; homeValue: number; 
 
 interface PageProps {
     params: Promise<{ id: string }>;
-    searchParams: Promise<{ date?: string }>;
+    searchParams: Promise<{ date?: string; view?: string; favorites?: string }>;
 }
 
 function reportMatchDate(reportDate: string, startTime: string | null | undefined): string {
@@ -394,19 +396,19 @@ function resolvePredictionCandidateNames(match: PredictionMatch, candidatePairs:
 function MatchHeaderTeam({ teamId, teamName, candidatePair }: { teamId: number; teamName: string; candidatePair: WorldCupSlotCandidatePair | null }) {
     const label = displayTeamName(teamName, candidatePair);
     return (
-        <div className="flex min-w-0 flex-col items-center">
-            <div className="flex h-16 w-full items-center justify-center sm:h-24">
+        <div className="flex min-w-0 flex-col items-center gap-2 sm:flex-row sm:justify-center sm:gap-3">
+            <div className="flex shrink-0 items-center justify-center">
                 {candidatePair?.winner ? (
                     <TeamLogo
                         teamId={candidatePair.winner.teamId}
                         alt={candidatePair.winner.teamName}
                         size={96}
                         loading="eager"
-                        className="h-14 w-14 object-contain sm:h-20 sm:w-20"
+                        className="h-10 w-10 object-contain sm:h-12 sm:w-12"
                     />
                 ) : candidatePair ? (
                     <div className="flex items-center justify-center -space-x-3" title={label}>
-                        <span className="flex h-14 w-14 items-center justify-center rounded-full border border-white/15 bg-gray-950/80 p-1 shadow-lg sm:h-20 sm:w-20">
+                        <span className="flex h-9 w-9 items-center justify-center">
                             <TeamLogo
                                 teamId={candidatePair.home.teamId}
                                 alt={candidatePair.home.teamName}
@@ -415,7 +417,7 @@ function MatchHeaderTeam({ teamId, teamName, candidatePair }: { teamId: number; 
                                 className="h-full w-full object-contain"
                             />
                         </span>
-                        <span className="flex h-14 w-14 items-center justify-center rounded-full border border-white/15 bg-gray-950/80 p-1 shadow-lg sm:h-20 sm:w-20">
+                        <span className="flex h-9 w-9 items-center justify-center">
                             <TeamLogo
                                 teamId={candidatePair.away.teamId}
                                 alt={candidatePair.away.teamName}
@@ -431,11 +433,11 @@ function MatchHeaderTeam({ teamId, teamName, candidatePair }: { teamId: number; 
                         alt={teamName}
                         size={96}
                         loading="eager"
-                        className="h-14 w-14 object-contain sm:h-20 sm:w-20"
+                        className="h-10 w-10 object-contain sm:h-12 sm:w-12"
                     />
                 )}
             </div>
-            <span className="mt-2 block min-h-10 min-w-0 line-clamp-2 break-words text-center text-sm font-semibold leading-tight sm:mt-3 sm:min-h-12 sm:text-lg">
+            <span className="min-w-0 break-words text-center text-base font-semibold leading-tight sm:text-xl">
                 {label}
             </span>
         </div>
@@ -507,7 +509,8 @@ export default async function Match({ params, searchParams }: PageProps) {
     const predReport = initialDate ? loadPredictionReport(initialDate) : null;
     const result = indexedResult ?? teamHistoryResult ?? (Number.isFinite(eventId) ? reportOnlyMatch(eventId, predReport, initialDate) : null);
 
-    const t = await getServerT();
+    const locale = await getServerLocale();
+    const t = getTranslations(locale);
 
     if (!result) {
         return (
@@ -562,7 +565,7 @@ export default async function Match({ params, searchParams }: PageProps) {
     const awayCandidatePair = candidatePairForWinnerPlaceholder(match.away_team, worldCupSlotCandidatePairs);
     const displayHomeTeam = displayTeamName(match.home_team, homeCandidatePair);
     const displayAwayTeam = displayTeamName(match.away_team, awayCandidatePair);
-    const displayPredMatch = predMatch ? resolvePredictionCandidateNames(predMatch, worldCupSlotCandidatePairs) : null;
+    const displayPredMatch = predMatch && hasMatchForecast(predMatch) ? resolvePredictionCandidateNames(predMatch, worldCupSlotCandidatePairs) : null;
     const leagueTableContext = competition.compType === "league" ? resolveLeagueTableContext(sameSeasonMatches) : null;
     const leagueStandings = leagueTableContext
         ? computeStandings(leagueTableContext.standingsMatches)
@@ -589,26 +592,25 @@ export default async function Match({ params, searchParams }: PageProps) {
 
     const isInternationalMatch = competition.compType === "international";
     const competitionFinishedMatches: SofascoreMatch[] = [];
+    const formMatches: SofascoreMatch[] = [];
+    const formTeams = new Set([match.home_team_id, match.away_team_id].filter(validTeamId));
     for (const comp of competitions) {
         const allMatches = comp.dataPath === competition.dataPath ? competitionMatches : loadAllSeasons(comp);
+        if (comp.compType === "league" && formTeams.size) {
+            formMatches.push(...allMatches.filter(m => formTeams.has(m.home_team_id) || formTeams.has(m.away_team_id)));
+        }
         competitionFinishedMatches.push(...allMatches.filter((m) =>
             isFinishedMatchStatus(m.status) &&
             m.event_id !== eventId &&
             m.date < match.date
         ));
     }
-    const teamHistoryMatches = [
-        ...loadTeamHistory(match.home_team_id).filter((m) =>
+    const teamHistoryMatches = Array.from(formTeams).flatMap(teamId =>
+        loadTeamHistory(teamId).filter((m) =>
             isFinishedMatchStatus(m.status) &&
             m.event_id !== eventId &&
             m.date < match.date
-        ),
-        ...loadTeamHistory(match.away_team_id).filter((m) =>
-            isFinishedMatchStatus(m.status) &&
-            m.event_id !== eventId &&
-            m.date < match.date
-        ),
-    ];
+        ));
     const uniqueFinishedMatches = Array.from(
         [...competitionFinishedMatches, ...teamHistoryMatches].reduce((map, m) => { map.set(m.event_id, m); return map; }, new Map<number, SofascoreMatch>()).values()
     ).sort((a, b) => b.date.localeCompare(a.date));
@@ -616,14 +618,14 @@ export default async function Match({ params, searchParams }: PageProps) {
         ? Array.from(teamHistoryMatches.reduce((map, m) => { map.set(m.event_id, m); return map; }, new Map<number, SofascoreMatch>()).values())
             .sort((a, b) => b.date.localeCompare(a.date))
         : uniqueFinishedMatches;
-    const h2h = uniqueFinishedMatches.filter((m) =>
+    const h2h = formTeams.size !== 2 ? [] : uniqueFinishedMatches.filter((m) =>
         (m.home_team_id === match.home_team_id && m.away_team_id === match.away_team_id) ||
         (m.home_team_id === match.away_team_id && m.away_team_id === match.home_team_id)
     ).slice(0, 10);
-    const homeRecent = recentHistoryMatches.filter((m) =>
+    const homeRecent = !validTeamId(match.home_team_id) ? [] : recentHistoryMatches.filter((m) =>
         m.home_team_id === match.home_team_id || m.away_team_id === match.home_team_id
     ).slice(0, 10);
-    const awayRecent = recentHistoryMatches.filter((m) =>
+    const awayRecent = !validTeamId(match.away_team_id) ? [] : recentHistoryMatches.filter((m) =>
         m.home_team_id === match.away_team_id || m.away_team_id === match.away_team_id
     ).slice(0, 10);
     const analysis = repairMatchAnalysis(rawAnalysis, match, homeRecent, awayRecent);
@@ -649,12 +651,24 @@ export default async function Match({ params, searchParams }: PageProps) {
         }
     }
 
+    const backParams = new URLSearchParams({ date });
+    if (resolvedSearchParams.view === "fixtures") backParams.set("view", "fixtures");
+    if (resolvedSearchParams.favorites === "1") backParams.set("favorites", "1");
+    const kickoff = predMatch?.start_timestamp ? new Date(predMatch.start_timestamp * 1000)
+        : !/^\d{1,2}:\d{2}$/.test(predMatch?.start_time ?? "") && /T.*(?:Z|[+-]\d{2}:\d{2})$/i.test(match.date) ? new Date(match.date) : null;
+    const hasKickoff = kickoff && Number.isFinite(kickoff.getTime());
+    const kickoffLabel = hasKickoff ? new Intl.DateTimeFormat(locale, {
+        hour: "2-digit", minute: "2-digit", timeZone: "Europe/Warsaw", timeZoneName: "short",
+    }).format(kickoff) : predMatch?.start_time?.match(/^\d{1,2}:\d{2}$/)?.[0];
+    const dayLabel = hasKickoff ? new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", year: "numeric", timeZone: "Europe/Warsaw" }).format(kickoff) : match.date.slice(0, 10);
+    const score90 = !isFinished ? null : normalTimeScore ?? (!wentToExtraTime && !decidedByPenalties && displayHomeScore != null && displayAwayScore != null
+        ? { home: displayHomeScore, away: displayAwayScore } : null);
     const content = (
         <>
-            <div className="scrollbar-app mb-5 flex items-center gap-2 overflow-x-auto whitespace-nowrap pb-1 text-sm text-gray-500 dark:text-gray-400 sm:mb-8">
-                <Link href="/" prefetch={false} className="hover:text-gray-900 dark:hover:text-white transition-colors">{t("home")}</Link>
+            <div className="mb-3 flex flex-wrap items-center gap-2 text-sm text-gray-600 dark:text-gray-400">
+                <Link href={`/?${backParams}#match-${eventId}`} prefetch={false} className="hover:underline">{t("matchday_schedule")}</Link>
                 <span>/</span>
-                <Link href={`/?date=${date}`} prefetch={false} className="hover:text-gray-900 dark:hover:text-white transition-colors">{competition.name}</Link>
+                <Link href={`/league/${competition.slug}`} prefetch={false} className="hover:underline">{competition.name}</Link>
                 {match.round > 0 && (
                     <>
                         <span>/</span>
@@ -663,10 +677,10 @@ export default async function Match({ params, searchParams }: PageProps) {
                 )}
             </div>
 
-            <div className={`grid items-start gap-6 ${displayPredMatch ? "lg:grid-cols-[minmax(0,1.12fr)_minmax(420px,0.88fr)] lg:gap-8" : ""}`}>
-                <div className="rounded-2xl bg-white p-5 dark:bg-gray-900/50 sm:p-8">
-                    <div className="mb-6 text-center text-xs text-gray-500 dark:text-gray-400">
-                        {competition.country.toUpperCase()} {"\u2022"} {competition.name} {"\u2022"} {match.date.slice(0, 10)}
+            <header className="border-y border-gray-200 py-4 dark:border-gray-700">
+                    <h1 className="sr-only">{displayHomeTeam} vs {displayAwayTeam}</h1>
+                    <div className="mb-3 text-center text-sm text-gray-600 dark:text-gray-400">
+                        {dayLabel}{kickoffLabel && <> · {kickoffLabel}</>}
                     </div>
 
                     <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 sm:gap-8">
@@ -722,7 +736,7 @@ export default async function Match({ params, searchParams }: PageProps) {
                                 <>
                                     <span className="text-2xl font-semibold text-emerald-400 sm:text-3xl">vs</span>
                                     <span className="text-center text-xs text-gray-500 dark:text-gray-400 sm:text-sm">
-                                        {displayStatus === "postponed" ? t("postponed") : displayStatus === "canceled" ? t("canceled") : t("not_started")}
+                                        {t(displayStatus === "postponed" || displayStatus === "canceled" ? displayStatus : displayStatus === "upcoming" ? "not_started" : displayStatus === "finished" ? "full_time" : "match_status_unknown")}
                                     </span>
                                 </>
                             )}
@@ -730,163 +744,48 @@ export default async function Match({ params, searchParams }: PageProps) {
 
                         <MatchHeaderTeam teamId={match.away_team_id} teamName={match.away_team} candidatePair={awayCandidatePair} />
                     </div>
-                </div>
-
-                {displayPredMatch && (
-                    <PredictionExplanation
-                        homeTeam={displayHomeTeam}
-                        awayTeam={displayAwayTeam}
-                        analysis={analysis}
-                    />
+            </header>
+            <MatchForecastSummary match={predMatch} status={displayStatus} score90={score90} locale={locale} />
+            <LeagueForm history={formMatches} fixture={match} t={t} />
+            {displayPredMatch && <>
+                <OtherForecastMarkets />
+                <MatchPredictions>
+                    <PredictionTriangle homeTeam={displayHomeTeam} awayTeam={displayAwayTeam} actualResult={isFinished ? actualResult : null} />
+                </MatchPredictions>
+                {isFinished && <MarketSettlement />}
+            </>}
+            {matchEventSnapshot && <MatchTimeline snapshot={matchEventSnapshot} homeTeam={displayHomeTeam} awayTeam={displayAwayTeam} />}
+            {matchLineupSnapshot && (matchLineupSnapshot.home.starters.length + matchLineupSnapshot.away.starters.length +
+                matchLineupSnapshot.home.substitutes.length + matchLineupSnapshot.away.substitutes.length > 0) && (
+                <MatchDisclosure label={t("match_lineups")}>
+                    <MatchLineups snapshot={matchLineupSnapshot} homeTeam={displayHomeTeam} awayTeam={displayAwayTeam}
+                        homeTeamId={match.home_team_id} awayTeamId={match.away_team_id} />
+                </MatchDisclosure>
+            )}
+            {leagueStandings.length > 0 && <MatchDisclosure label={t("league_table")}>
+                <CompactLeagueTable standings={leagueStandings} homeTeamId={match.home_team_id} awayTeamId={match.away_team_id}
+                    leagueSlug={competition.slug} season={match.season || date || match.date}
+                    playoffMatches={leaguePlayoffMatches} regularTeamIds={leagueTableContext?.regularTeamIds}
+                    currentMatchId={match.event_id} t={t} />
+            </MatchDisclosure>}
+            {analysis && <>
+                <PreMatchAnalysis analysis={analysis} />
+                <TeamRadar analysis={analysis} homeTeam={displayHomeTeam} awayTeam={displayAwayTeam} />
+            </>}
+            {matchStats.length > 0 && <MatchDisclosure label={t("match_statistics")}>
+                <MatchStatistics stats={matchStats} />
+                {actualResult && displayHomeScore != null && displayAwayScore != null && (
+                    <PostMatchInsights homeTeam={displayHomeTeam} awayTeam={displayAwayTeam}
+                        homeScore={displayHomeScore} awayScore={displayAwayScore} actualResult={actualResult}
+                        stats={matchStats} xgHome={displayXgHome ?? null} xgAway={displayXgAway ?? null} />
                 )}
-            </div>
-
-            <MatchCenterTabs
-                overview={
-                    matchEventSnapshot
-                    || displayPredMatch
-                    || leagueStandings.length > 0
-                    || leaguePlayoffMatches.length > 0
-                    || (analysis && (analysis.goals || analysis.corners || analysis.cards || analysis.form))
-                        ? (
-                            <div className="grid min-w-0 gap-6 xl:grid-cols-[minmax(0,1.18fr)_minmax(380px,0.82fr)]">
-                                <div className="min-w-0 space-y-6 [&>section]:mb-0">
-                                    {matchEventSnapshot && (
-                                        <MatchTimeline
-                                            snapshot={matchEventSnapshot}
-                                            homeTeam={displayHomeTeam}
-                                            awayTeam={displayAwayTeam}
-                                        />
-                                    )}
-                                    {(leagueStandings.length > 0 || leaguePlayoffMatches.length > 0) && (
-                                        <CompactLeagueTable
-                                            standings={leagueStandings}
-                                            homeTeamId={match.home_team_id}
-                                            awayTeamId={match.away_team_id}
-                                            leagueSlug={competition.slug}
-                                            season={match.season || date || match.date}
-                                            playoffMatches={leaguePlayoffMatches}
-                                            regularTeamIds={leagueTableContext?.regularTeamIds}
-                                            currentMatchId={match.event_id}
-                                            t={t}
-                                        />
-                                    )}
-                                </div>
-                                <div className="min-w-0 space-y-6 [&>section]:mb-0">
-                                    {displayPredMatch && <MatchPredictionSidebar />}
-                                    {analysis && (analysis.goals || analysis.corners || analysis.cards || analysis.form) && (
-                                        <PreMatchAnalysis analysis={analysis} />
-                                    )}
-                                </div>
-                            </div>
-                        )
-                        : undefined
-                }
-                lineups={
-                    matchLineupSnapshot ? (
-                        <MatchLineups
-                            snapshot={matchLineupSnapshot}
-                            homeTeam={displayHomeTeam}
-                            awayTeam={displayAwayTeam}
-                            homeTeamId={match.home_team_id}
-                            awayTeamId={match.away_team_id}
-                        />
-                    ) : undefined
-                }
-                analysis={
-                    Boolean(
-                        (displayXgHome != null && displayXgAway != null)
-                        || analysis
-                        || displayPredMatch
-                    ) ? (
-                        <div className="space-y-6">
-                            {displayXgHome != null && displayXgAway != null && (() => {
-                                const xgHome = displayXgHome;
-                                const xgAway = displayXgAway;
-                                const xgTotal = xgHome + xgAway;
-                                const homePct = xgTotal > 0 ? (xgHome / xgTotal) * 100 : 50;
-                                const awayPct = xgTotal > 0 ? (xgAway / xgTotal) * 100 : 50;
-                                return (
-                                    <section className="rounded-2xl bg-white p-4 dark:bg-gray-900/50 sm:p-6">
-                                        <h3 className="mb-4 text-sm font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
-                                            {t("expected_goals")}
-                                        </h3>
-                                        <div className="flex items-center gap-2 sm:gap-4">
-                                            <span className="w-12 text-center text-xl font-bold text-gray-900 dark:text-white sm:w-16 sm:text-2xl">
-                                                {xgHome.toFixed(2)}
-                                            </span>
-                                            <div className="flex h-4 flex-1 overflow-hidden rounded-full bg-gray-200 dark:bg-gray-700 sm:h-6">
-                                                <div className="h-full bg-emerald-500" style={{ width: `${homePct}%` }} />
-                                                <div className="h-full bg-blue-500" style={{ width: `${awayPct}%` }} />
-                                            </div>
-                                            <span className="w-12 text-center text-xl font-bold text-gray-900 dark:text-white sm:w-16 sm:text-2xl">
-                                                {xgAway.toFixed(2)}
-                                            </span>
-                                        </div>
-                                    </section>
-                                );
-                            })()}
-
-                            {(analysis || displayPredMatch) && (
-                                <div className="grid min-w-0 gap-6 2xl:grid-cols-2 [&>section]:mb-0">
-                                    <TeamRadar analysis={analysis} homeTeam={displayHomeTeam} awayTeam={displayAwayTeam} />
-                                    {displayPredMatch && (
-                                        <PredictionTriangle
-                                            homeTeam={displayHomeTeam}
-                                            awayTeam={displayAwayTeam}
-                                            actualResult={isFinished ? actualResult : null}
-                                        />
-                                    )}
-                                </div>
-                            )}
-
-                            {displayPredMatch && <MatchPredictions />}
-                        </div>
-                    ) : undefined
-                }
-                statistics={
-                    Boolean(
-                        isFinished && (
-                            (actualResult && displayHomeScore != null && displayAwayScore != null)
-                            || displayPredMatch
-                            || matchStats.length > 0
-                        )
-                    ) ? (
-                        <div className="space-y-6">
-                            <div className="grid gap-6 xl:grid-cols-2 [&>section]:mb-0">
-                                {actualResult && displayHomeScore != null && displayAwayScore != null && (
-                                    <PostMatchInsights
-                                        homeTeam={displayHomeTeam}
-                                        awayTeam={displayAwayTeam}
-                                        homeScore={displayHomeScore}
-                                        awayScore={displayAwayScore}
-                                        actualResult={actualResult}
-                                        stats={matchStats}
-                                        xgHome={displayXgHome ?? null}
-                                        xgAway={displayXgAway ?? null}
-                                    />
-                                )}
-                                {displayPredMatch && <MarketSettlement />}
-                            </div>
-                            {matchStats.length > 0 && <MatchStatistics stats={matchStats} />}
-                        </div>
-                    ) : undefined
-                }
-                history={
-                    h2h.length > 0 || homeRecent.length > 0 || awayRecent.length > 0 ? (
-                        <MatchHistoryTabs
-                            homeTeam={displayHomeTeam}
-                            awayTeam={displayAwayTeam}
-                            homeTeamId={match.home_team_id}
-                            awayTeamId={match.away_team_id}
-                            h2h={h2h.map(toHistoryItem)}
-                            homeRecent={homeRecent.map(toHistoryItem)}
-                            awayRecent={awayRecent.map(toHistoryItem)}
-                            h2hStats={h2hStats}
-                        />
-                    ) : undefined
-                }
-            />
+            </MatchDisclosure>}
+            {(h2h.length > 0 || homeRecent.length > 0 || awayRecent.length > 0) && <MatchDisclosure label={t("match_center_history")}>
+                <MatchHistoryTabs homeTeam={displayHomeTeam} awayTeam={displayAwayTeam}
+                    homeTeamId={match.home_team_id} awayTeamId={match.away_team_id}
+                    h2h={h2h.map(toHistoryItem)} homeRecent={homeRecent.map(toHistoryItem)} awayRecent={awayRecent.map(toHistoryItem)}
+                    h2hStats={h2hStats} />
+            </MatchDisclosure>}
 
             {isWorldCupMatch && worldCupFormat && (
                 <div className="mt-6">
@@ -905,7 +804,7 @@ export default async function Match({ params, searchParams }: PageProps) {
     );
 
     return (
-        <div className="mx-auto flex w-full max-w-[1680px] flex-col px-3 py-5 text-gray-900 dark:text-white sm:px-6 sm:py-8">
+        <div className="mx-auto flex w-full max-w-[1224px] flex-col px-3 py-5 text-gray-900 dark:text-white sm:px-6 sm:py-8">
             {displayPredMatch ? (
                 <MatchPredictionVariantProvider key={displayPredMatch.id} match={displayPredMatch} matchFinished={isFinished}>
                     {content}

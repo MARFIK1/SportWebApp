@@ -25,6 +25,17 @@ export function findPredictionMatch(
     return getMatchPrediction(report, eventId) ?? report.matches.find((m) => m.home_team === homeTeam && m.away_team === awayTeam);
 }
 
+export function hasMatchForecast(match: PredictionMatch): boolean {
+    const hasMarkets = (markets: PredictionMatch["market_predictions"]) =>
+        Object.values(markets ?? {}).some(m => m?.consensus?.prediction != null ||
+            Object.values(m?.models ?? {}).some(p => p.prediction != null));
+    const hasModels = (predictions: Record<string, { prediction: unknown }>) =>
+        Object.values(predictions).some(p => p?.prediction != null);
+    return hasModels(match.predictions) || hasMarkets(match.market_predictions) ||
+        Object.values(match.prediction_variants ?? {}).some(v =>
+            v && (v.consensus?.prediction != null || hasModels(v.predictions) || hasMarkets(v.market_predictions)));
+}
+
 export function resolveMatchDisplayState(match: SofascoreMatch, predMatch: PredictionMatch | null | undefined): MatchDisplayState {
     const state = resolveSofascoreMatchResult(match, predMatch);
 
