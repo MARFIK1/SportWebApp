@@ -1,10 +1,11 @@
-import { parseScorePair, resultFromScorePair } from "@/app/util/predictions/matchResult";
+import { parseScorePair, resultFromScorePair, type ScorePair } from "@/app/util/predictions/matchResult";
 import { isFinishedMatchStatus } from "@/app/util/data/matchStatus";
 import type {
     ConsensusPrediction,
     MarketPrediction,
     MatchResult,
     PredictionMatch,
+    PrematchForecast,
 } from "@/types/predictions";
 
 export type MarketSettlementKey =
@@ -111,6 +112,30 @@ function marketSettlement(
         actualOutcome,
         actualValue,
     );
+}
+
+export function settlePrematchForecast(
+    markets: PrematchForecast["markets"] | null | undefined,
+    score90: ScorePair | null,
+): Record<"result" | "btts", MarketSettlement> {
+    const actualResult = resultFromScorePair(score90);
+    const actualBtts = score90 ? (score90.home > 0 && score90.away > 0 ? "YES" : "NO") : null;
+    return {
+        result: settlement(
+            "result",
+            markets?.result?.prediction,
+            markets?.result?.probabilities_pct ?? undefined,
+            actualResult,
+            actualResult,
+        ),
+        btts: settlement(
+            "btts",
+            markets?.btts?.prediction,
+            markets?.btts?.probabilities_pct ?? undefined,
+            actualBtts,
+            actualBtts,
+        ),
+    };
 }
 
 export function buildMarketSettlements({

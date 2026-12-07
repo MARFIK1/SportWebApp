@@ -1,12 +1,58 @@
-import type { PredictionMatch } from "@/types/predictions";
+import type { PredictionMatch, PrematchForecast } from "@/types/predictions";
 import { getTranslations, type Locale } from "@/app/util/i18n/translations";
-import { type ScorePair, resultFromScorePair } from "@/app/util/predictions/matchResult";
+import type { ScorePair } from "@/app/util/predictions/matchResult";
+import { settlePrematchForecast, type MarketSettlement } from "@/app/util/predictions/marketSettlement";
 import { forecastRecords, reportMarkets } from "./prematchSummary";
 import PrematchForecastHistory from "./PrematchForecastHistory";
 
 const outcomes = [
     ["HOME", "1", "home_win"], ["DRAW", "X", "draw"], ["AWAY", "2", "away_win"],
 ] as const;
+
+const outcomeLabel = (value: string | number | null | undefined) => outcomes.find(([key]) => key === value)?.[2];
+const verdictStyles = {
+    correct: ["correct", "text-emerald-700 dark:text-emerald-400"],
+    incorrect: ["incorrect", "text-red-700 dark:text-red-400"],
+    unavailable: ["no_forecast", "text-gray-600 dark:text-gray-400"],
+} as const;
+
+function ForecastSettlement({ markets, score90, goals, t, format }: {
+    markets: PrematchForecast["markets"] | null | undefined; score90: ScorePair; goals: unknown;
+    t: (key: string) => string; format: (n: number) => string;
+}) {
+    const settled = settlePrematchForecast(markets, score90);
+    const label = (row: MarketSettlement, value: string | null) => {
+        if (!value) return "–";
+        return row.key === "result" ? t(outcomeLabel(value) ?? value) : t(value === "YES" ? "yes" : value === "NO" ? "no" : value);
+    };
+    const rows = [["1X2", settled.result], [t("forecast_btts"), settled.btts]] as const;
+    const cell = "py-2 pr-3";
+    return <div className="mt-5">
+        <h3 className="font-semibold">{t("forecast_settlement")}</h3>
+        <table className="mt-2 w-full text-left text-sm">
+            <thead className="text-gray-600 dark:text-gray-400">
+                <tr><th className={cell}>{t("market")}</th><th className={cell}>{t("matchday_pick")}</th><th className={cell}>{t("result_90")}</th><th className="py-2">{t("verdict")}</th></tr>
+            </thead>
+            <tbody className="divide-y divide-gray-200 dark:divide-gray-700">
+                {rows.map(([name, row]) => {
+                    const [verdict, color] = verdictStyles[row.status];
+                    return <tr key={row.key}>
+                        <th scope="row" className={`${cell} font-medium`}>{name}</th>
+                        <td className={cell}>{label(row, row.prediction)}</td>
+                        <td className={cell}>{label(row, row.actualOutcome)}</td>
+                        <td className={`py-2 font-semibold ${color}`}>{t(verdict)}</td>
+                    </tr>;
+                })}
+                <tr>
+                    <th scope="row" className={`${cell} font-medium`}>{t("forecast_goals")}</th>
+                    <td className={`${cell} tabular-nums`}>{typeof goals === "number" && Number.isFinite(goals) ? format(goals) : "–"}</td>
+                    <td className={`${cell} tabular-nums`}>{score90.home + score90.away}</td>
+                    <td className="py-2" />
+                </tr>
+            </tbody>
+        </table>
+    </div>;
+}
 
 export default function MatchForecastSummary({ match, status, score90, locale }: {
     match: PredictionMatch | null; status: string; score90: ScorePair | null; locale: Locale;
@@ -23,10 +69,7 @@ export default function MatchForecastSummary({ match, status, score90, locale }:
     const percent = (n: unknown) => typeof n === "number" && Number.isFinite(n) && n >= 0 && n <= 100 ? number.format(n) + "%" : "–";
     const btts = markets?.btts?.probabilities_pct?.YES;
     const goals = markets?.total_goals?.prediction;
-    const result = resultFromScorePair(score90);
-    const outcomeLabel = (value: string | number | null | undefined) => outcomes.find(([key]) => key === value)?.[2];
     const pickLabel = outcomeLabel(markets?.result?.prediction);
-    const actualLabel = outcomeLabel(result);
     const muted = "text-sm text-gray-600 dark:text-gray-400";
     return <section aria-labelledby="main-forecast" className="border-b border-gray-200 py-5 dark:border-gray-700">
         <h2 id="main-forecast" className="text-xl font-semibold">{t("forecast_summary")}</h2>
@@ -51,10 +94,7 @@ export default function MatchForecastSummary({ match, status, score90, locale }:
                             </div>;
                         })}
                     </dl>
-                    <div className={`mt-3 flex flex-wrap gap-x-4 ${muted}`}>
-                        {pickLabel && <span>{t("matchday_pick")}: <strong>{t(pickLabel)}</strong></span>}
-                        {actualLabel && <span>{t("result_90")}: <strong>{t(actualLabel)}</strong></span>}
-                    </div>
+                    {pickLabel && <p className={`mt-3 ${muted}`}>{t("matchday_pick")}: <strong>{t(pickLabel)}</strong></p>}
                 </div>
                 <div className="border-t border-gray-200 pt-3 dark:border-gray-700 md:border-l md:border-t-0 md:pl-6 md:pt-0">
                     <h3 className="font-semibold">{t("forecast_goal_markets")}</h3>
@@ -62,10 +102,10 @@ export default function MatchForecastSummary({ match, status, score90, locale }:
                         <div className="flex items-baseline justify-between gap-3"><dt>{t("forecast_btts")}</dt><dd className="text-lg font-semibold tabular-nums">{percent(btts)}</dd></div>
                         <div className="flex items-baseline justify-between gap-3"><dt>{t("forecast_goals")}</dt><dd className="text-lg font-semibold tabular-nums">{typeof goals === "number" && Number.isFinite(goals) ? number.format(goals) : "–"}</dd></div>
                     </dl>
-                    {score90 && <p className={`mt-3 ${muted}`}>{t("result_90")}: {t("forecast_btts")} · {t(score90.home > 0 && score90.away > 0 ? "yes" : "no")}; {t("forecast_goals")} · {score90.home + score90.away}</p>}
                 </div>
             </div>
         </>}
+        {score90 && <ForecastSettlement markets={markets} score90={score90} goals={goals} t={t} format={number.format} />}
         {records.length > 1 && <details className="mt-4">
             <summary className="cursor-pointer py-1 text-sm font-medium">{t("forecast_history")}</summary>
             <PrematchForecastHistory history={match?.prematch_forecasts} />

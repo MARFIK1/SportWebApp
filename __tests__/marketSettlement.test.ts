@@ -1,4 +1,4 @@
-import { buildMarketSettlements } from "@/app/util/predictions/marketSettlement";
+import { buildMarketSettlements, settlePrematchForecast } from "@/app/util/predictions/marketSettlement";
 import type {
     ConsensusPrediction,
     MarketPrediction,
@@ -157,5 +157,34 @@ describe("market settlement", () => {
         expect(result.every(({ actualOutcome, actualValue }) => (
             actualOutcome === null && actualValue === null
         ))).toBe(true);
+    });
+});
+
+describe("settlePrematchForecast", () => {
+    const markets = {
+        result: { prediction: "HOME", probabilities_pct: { HOME: 42, DRAW: 32, AWAY: 26 } },
+        btts: { prediction: "YES", probabilities_pct: { YES: 55 } },
+        total_goals: { prediction: 2.4, probabilities_pct: null },
+    };
+
+    it("settles the published 1X2 and BTTS picks against the score after 90 minutes", () => {
+        const { result, btts } = settlePrematchForecast(markets, { home: 1, away: 1 });
+        expect(result).toMatchObject({ prediction: "HOME", actualOutcome: "DRAW", probability: 42, status: "incorrect" });
+        expect(btts).toMatchObject({ prediction: "YES", actualOutcome: "YES", probability: 55, status: "correct" });
+    });
+
+    it("leaves a missing forecast unsettled instead of counting it as a miss", () => {
+        const missing = settlePrematchForecast(null, { home: 0, away: 1 });
+        expect(missing.result).toMatchObject({ prediction: null, actualOutcome: "AWAY", status: "unavailable" });
+        expect(missing.btts).toMatchObject({ prediction: null, actualOutcome: "NO", status: "unavailable" });
+        const partial = settlePrematchForecast({ ...markets, btts: null }, { home: 0, away: 1 });
+        expect(partial.result.status).toBe("incorrect");
+        expect(partial.btts.status).toBe("unavailable");
+    });
+
+    it("does not settle before the final score is known", () => {
+        const { result, btts } = settlePrematchForecast(markets, null);
+        expect(result.status).toBe("unavailable");
+        expect(btts.status).toBe("unavailable");
     });
 });

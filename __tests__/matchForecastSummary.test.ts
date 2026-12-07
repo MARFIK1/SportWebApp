@@ -44,6 +44,33 @@ describe("match forecast summary", () => {
         expect(html).not.toContain("70%");
     });
 
+    it("labels the settled 1X2 and BTTS picks and shows goals without a verdict", () => {
+        const settled = { ...record, markets: { ...record.markets, total_goals: { prediction: 2.4, probabilities_pct: null } } };
+        const html = renderToStaticMarkup(MatchForecastSummary({
+            match: { ...match, prematch_forecasts: { before_lineups: settled } }, status: "finished", score90: { home: 1, away: 1 }, locale: "pl",
+        }));
+        const rows = [...html.matchAll(/<tr>(.*?)<\/tr>/g)].map(([, row]) => row.replace(/<[^>]+>/g, "|").replace(/\|+/g, "|"));
+        expect(rows).toEqual([
+            "|Rynek|Typ modelu|Wynik po 90 minutach|Ocena|",
+            "|1X2|Wygrana gosp.|Remis|Nietrafiony|",
+            "|Obie drużyny strzelą|TAK|TAK|Trafiony|",
+            "|Łączna liczba goli|2,4|2|",
+        ]);
+        expect(html).toContain("Rozliczenie prognozy");
+    });
+
+    it("marks a finished match without a forecast as having no forecast, not as a miss", () => {
+        const html = renderToStaticMarkup(MatchForecastSummary({ match: null, status: "finished", score90: { home: 0, away: 1 }, locale: "pl" }));
+        expect(html.match(/Brak prognozy/g)).toHaveLength(2);
+        expect(html).not.toContain("Nietrafiony");
+        expect(html).not.toContain("Trafiony");
+    });
+
+    it("does not settle an upcoming match", () => {
+        const html = renderToStaticMarkup(MatchForecastSummary({ match, status: "upcoming", score90: null, locale: "pl" }));
+        expect(html).not.toContain("Rozliczenie prognozy");
+    });
+
     it("does not present a missing forecast as a zero", () => {
         const html = renderToStaticMarkup(MatchForecastSummary({ match: null, status: "upcoming", score90: null, locale: "en" }));
         expect(html).toContain("No forecast for this match");
