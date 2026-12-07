@@ -9,13 +9,15 @@ export function teamLogoUrl(teamId: number): string {
     return cachedTeamLogoUrl(teamId);
 }
 
+export function remoteTeamLogosAllowed(): boolean {
+    return process.env.NEXT_PUBLIC_DISABLE_REMOTE_LOGOS !== "1";
+}
+
 export function teamLogoUrls(teamId: number, teamName?: string): string[] {
-    return [
-        cachedTeamLogoUrl(teamId),
-        `${SOFASCORE_IMAGE_CDN}/team/${teamId}/image`,
-        `${SOFASCORE_IMAGE_CDN}/team/${teamId}/image/small`,
-        teamLogoFallbackUrl(teamId, teamName),
-    ];
+    const remote = remoteTeamLogosAllowed()
+        ? [`${SOFASCORE_IMAGE_CDN}/team/${teamId}/image`, `${SOFASCORE_IMAGE_CDN}/team/${teamId}/image/small`]
+        : [];
+    return [cachedTeamLogoUrl(teamId), ...remote, teamLogoFallbackUrl(teamId, teamName)];
 }
 
 export function teamLogoFallbackUrl(teamId: number, teamName?: string): string {

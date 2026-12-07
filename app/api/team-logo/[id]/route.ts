@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { remoteTeamLogosAllowed } from "@/app/util/urls";
 
 export const runtime = "nodejs";
 
@@ -181,9 +182,11 @@ async function fetchLogo(id: string): Promise<CachedLogo> {
         return local;
     }
 
-    const sofascore = await fetchImageTemplates(id, SOFASCORE_IMAGE_URLS, "sofascore");
-    if (sofascore) {
-        return sofascore;
+    if (remoteTeamLogosAllowed()) {
+        const sofascore = await fetchImageTemplates(id, SOFASCORE_IMAGE_URLS, "sofascore");
+        if (sofascore) {
+            return sofascore;
+        }
     }
 
     return fallbackLogoEntry(id);
