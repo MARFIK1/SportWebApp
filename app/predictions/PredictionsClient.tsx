@@ -4,6 +4,7 @@ import { ChevronDownIcon } from "@heroicons/react/24/outline";
 import { PredictionMatch, ModelPrediction, ConsensusPrediction } from "@/types/predictions";
 import { useLanguage } from "@/app/components/common/LanguageProvider";
 import TeamLogo from "@/app/components/common/TeamLogo";
+import ConsensusSummary from "./ConsensusSummary";
 import { getMatchAgreementCount, getMatchConsensusConfidence, isHighConfidenceMatch } from "@/app/util/predictions/confidence";
 import { getDrawWatchSignalFromPredictions } from "@/app/util/predictions/drawWatch";
 import {
@@ -333,7 +334,7 @@ export default function PredictionsClient({ matches, leagues, teamIds }: Predict
                 )}
 
                 {filtered.map((match) => {
-                    const consensus = match.predictions.consensus as ConsensusPrediction;
+                    const consensus = match.predictions.consensus as ConsensusPrediction | undefined;
                     const isExpanded = expandedMatch === match.id;
                     const models = Object.entries(match.predictions).filter(([key]) => key !== "consensus") as [string, ModelPrediction][];
                     const resultState = resolvePredictionMatchResult(match);
@@ -395,33 +396,7 @@ export default function PredictionsClient({ matches, leagues, teamIds }: Predict
                                 </div>
 
                                 <div className="flex w-full min-w-0 flex-wrap items-center gap-2 sm:flex-1 sm:gap-4 xl:justify-end">
-                                    {consensus && (
-                                        <>
-                                            <span className={`px-2 py-0.5 rounded text-xs font-bold ${
-                                                consensus.prediction === "HOME" ? "bg-emerald-600/30 text-emerald-400" :
-                                                consensus.prediction === "AWAY" ? "bg-blue-600/30 text-blue-400" :
-                                                "bg-yellow-600/30 text-yellow-400"
-                                            }`}>
-                                                {consensus.prediction}
-                                            </span>
-                                            <span className="text-[11px] text-gray-500 dark:text-gray-400 sm:text-xs">
-                                                {consensus.agreement}
-                                            </span>
-                                            <span className="text-[11px] text-gray-400 dark:text-gray-500 sm:text-xs">
-                                                H:{consensus.avg_probabilities?.HOME?.toFixed(0)}%
-                                                {" "}D:{consensus.avg_probabilities?.DRAW?.toFixed(0)}%
-                                                {" "}A:{consensus.avg_probabilities?.AWAY?.toFixed(0)}%
-                                            </span>
-                                            {drawWatch && (
-                                                <span
-                                                    className="rounded-full border border-amber-400/30 bg-amber-400/10 px-2 py-0.5 text-[11px] font-bold text-amber-600 dark:text-amber-300 sm:text-xs"
-                                                    title={`${t("draw_watch_hint")}: ${drawWatch.drawProbability.toFixed(1)}%, ${t("gap_to_best")}: ${drawWatch.gapToBest.toFixed(1)}pp`}
-                                                >
-                                                    {t("draw_watch")} {drawWatch.drawProbability.toFixed(0)}%
-                                                </span>
-                                            )}
-                                        </>
-                                    )}
+                                    <ConsensusSummary consensus={consensus} drawWatch={drawWatch} t={t} />
                                 </div>
 
                                 {isFinished && correct !== null && (

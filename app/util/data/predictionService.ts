@@ -1068,15 +1068,12 @@ function computeModelAccuracy(matches: PredictionMatch[]): Record<string, ModelA
 }
 
 export function computeConsensusAccuracy(matches: PredictionMatch[]): ModelAccuracy {
-    const finished = matches.filter((m) => isFinishedMatchStatus(m.status) && m.actual_result);
-    let correct = 0;
-
-    for (const match of finished) {
-        const consensus = match.predictions.consensus as ConsensusPrediction | undefined;
-        if (predictionCorrectness(consensus?.prediction, match)) correct++;
-    }
-
-    const total = finished.length;
+    const settled = matches
+        .filter((m) => isFinishedMatchStatus(m.status) && m.actual_result)
+        .map((m) => predictionCorrectness((m.predictions.consensus as ConsensusPrediction | undefined)?.prediction, m))
+        .filter((correctness): correctness is boolean => correctness !== null);
+    const correct = settled.filter(Boolean).length;
+    const total = settled.length;
     return {
         correct,
         incorrect: Math.max(0, total - correct),

@@ -601,6 +601,33 @@ describe("computeConsensusAccuracy", () => {
             accuracy_pct: 66.7,
         });
     });
+
+    it("does not count a finished match without a 1X2 forecast as a miss", () => {
+        const r1 = report("2025-01-01", {}, [
+            { actual: "DRAW", predictions: { LightGBM: "HOME" } },
+            { actual: "AWAY", predictions: {} },
+        ]);
+        r1.matches[0].predictions.consensus = {
+            prediction: "HOME",
+            agreement: "1/1",
+            agreement_pct: 100,
+            votes: { HOME: 1, DRAW: 0, AWAY: 0 },
+            avg_probabilities: { HOME: 42, DRAW: 32, AWAY: 26 },
+            correct: false,
+        };
+        r1.matches[1].predictions.consensus = {
+            prediction: null,
+            agreement: null,
+            agreement_pct: null,
+            votes: {},
+            avg_probabilities: {},
+            correct: null,
+        } as unknown as PredictionMatch["predictions"]["consensus"];
+
+        const result = computeConsensusAccuracy(r1.matches as unknown as PredictionMatch[]);
+
+        expect(result).toEqual({ correct: 0, incorrect: 1, total: 1, accuracy_pct: 0 });
+    });
 });
 
 describe("loadComparisonSummary", () => {
