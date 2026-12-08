@@ -1,6 +1,5 @@
 "use client";
 
-import { CheckIcon, MinusIcon, XMarkIcon } from "@heroicons/react/20/solid";
 import { useLanguage } from "@/app/components/common/LanguageProvider";
 import {
     buildMarketSettlements,
@@ -55,31 +54,6 @@ function actualLabel(
     return String(settlement.actualValue) + " " + t("cards_count");
 }
 
-function Verdict({ settlement, t }: { settlement: Settlement; t: (key: string) => string }) {
-    if (settlement.status === "correct") {
-        return (
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 px-2.5 py-1 text-xs font-bold text-emerald-400">
-                <CheckIcon className="h-4 w-4" />
-                {t("correct")}
-            </span>
-        );
-    }
-    if (settlement.status === "incorrect") {
-        return (
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-red-500/10 px-2.5 py-1 text-xs font-bold text-red-400">
-                <XMarkIcon className="h-4 w-4" />
-                {t("incorrect")}
-            </span>
-        );
-    }
-    return (
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-gray-500/10 px-2.5 py-1 text-xs font-bold text-gray-500 dark:text-gray-400">
-            <MinusIcon className="h-4 w-4" />
-            {t("market_unavailable")}
-        </span>
-    );
-}
-
 function MobileLabel({ children }: { children: React.ReactNode }) {
     return (
         <span className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-500 sm:hidden">
@@ -91,6 +65,7 @@ function MobileLabel({ children }: { children: React.ReactNode }) {
 export default function MarketSettlement() {
     const { t } = useLanguage();
     const { match, bundle, activeVariant } = useMatchPredictionVariant();
+    // Pre-kickoff records cover only 1X2, BTTS and total goals, so these markets come from the report and are never marked as hits.
     const settlements = buildMarketSettlements({
         match,
         consensus: bundle.consensus,
@@ -104,7 +79,7 @@ export default function MarketSettlement() {
                 <div>
                     <p className="text-[11px] font-bold uppercase tracking-[0.22em] text-emerald-400">{t("post_match_review")}</p>
                     <h3 className="mt-1 text-lg font-black text-gray-900 dark:text-white sm:text-xl">{t("market_settlement")}</h3>
-                    <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">{t("market_settlement_hint")}</p>
+                    <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">{t("market_settlement_report_hint")}</p>
                 </div>
                 <span className="rounded-full border border-gray-200 px-3 py-1 text-xs font-bold text-gray-500 dark:border-white/10 dark:text-gray-400">
                     {activeVariant === "with_odds" ? t("with_odds") : t("without_odds")}
@@ -151,7 +126,7 @@ export default function MarketSettlement() {
                         </div>
                         <div className="sm:text-right">
                             <MobileLabel>{t("verdict")}</MobileLabel>
-                            <Verdict settlement={settlement} t={t} />
+                            <span className="text-xs font-semibold text-gray-500 dark:text-gray-400">{t("report_forecast_unconfirmed")}</span>
                         </div>
                     </div>
                 ))}

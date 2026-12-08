@@ -66,6 +66,23 @@ describe("match forecast summary", () => {
         expect(html).not.toContain("Trafiony");
     });
 
+    it("labels report-only values as unconfirmed instead of settling them", () => {
+        const report = {
+            predictions: { consensus: { prediction: "HOME", avg_probabilities: { HOME: .598, DRAW: .225, AWAY: .178 } } },
+            market_predictions: { btts: { consensus: { prediction: "YES", avg_probabilities: { YES: 55 } } }, total_goals: { consensus: { prediction: 3.18 } } },
+        } as unknown as PredictionMatch;
+        const html = renderToStaticMarkup(MatchForecastSummary({ match: report, status: "finished", score90: { home: 3, away: 0 }, locale: "pl" }));
+        const rows = [...html.matchAll(/<tr>(.*?)<\/tr>/g)].map(([, row]) => row.replace(/<[^>]+>/g, "|").replace(/\|+/g, "|"));
+        const note = "Prognoza z raportu, brak potwierdzenia zapisu przed meczem";
+        expect(rows.slice(1)).toEqual([
+            `|1X2|Wygrana gosp.|Wygrana gosp.|${note}|`,
+            `|Obie drużyny strzelą|TAK|NIE|${note}|`,
+            `|Łączna liczba goli|3,18|3|${note}|`,
+        ]);
+        expect(html).toContain("Nie zapisano prognozy przed rozpoczęciem meczu.");
+        for (const text of ["Trafiony", "Nietrafiony"]) expect(html).not.toContain(text);
+    });
+
     it("does not settle an upcoming match", () => {
         const html = renderToStaticMarkup(MatchForecastSummary({ match, status: "upcoming", score90: null, locale: "pl" }));
         expect(html).not.toContain("Rozliczenie prognozy");

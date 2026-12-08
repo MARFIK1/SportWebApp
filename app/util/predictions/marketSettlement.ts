@@ -114,28 +114,27 @@ function marketSettlement(
     );
 }
 
+export type ForecastSource = "prematch_record" | "report";
+export type SourcedSettlement = MarketSettlement & { source: ForecastSource | null };
+type RecordedMarkets = PrematchForecast["markets"];
+
 export function settlePrematchForecast(
-    markets: PrematchForecast["markets"] | null | undefined,
+    recorded: RecordedMarkets | null | undefined,
     score90: ScorePair | null,
-): Record<"result" | "btts", MarketSettlement> {
+    report?: RecordedMarkets | null,
+): Record<"result" | "btts", SourcedSettlement> {
     const actualResult = resultFromScorePair(score90);
     const actualBtts = score90 ? (score90.home > 0 && score90.away > 0 ? "YES" : "NO") : null;
-    return {
-        result: settlement(
-            "result",
-            markets?.result?.prediction,
-            markets?.result?.probabilities_pct ?? undefined,
-            actualResult,
-            actualResult,
-        ),
-        btts: settlement(
-            "btts",
-            markets?.btts?.prediction,
-            markets?.btts?.probabilities_pct ?? undefined,
-            actualBtts,
-            actualBtts,
-        ),
+    const settle = (key: "result" | "btts", actual: string | null): SourcedSettlement => {
+        const fromRecord = recorded?.[key]?.prediction != null ? recorded[key] : null;
+        const fromReport = !fromRecord && report?.[key]?.prediction != null ? report[key] : null;
+        const market = fromRecord ?? fromReport;
+        const row = settlement(key, market?.prediction, market?.probabilities_pct ?? undefined, actual, actual);
+        if (fromRecord) return { ...row, source: "prematch_record" };
+        if (fromReport) return { ...row, status: "unavailable", source: "report" };
+        return { ...row, source: null };
     };
+    return { result: settle("result", actualResult), btts: settle("btts", actualBtts) };
 }
 
 export function buildMarketSettlements({

@@ -1,8 +1,8 @@
 import type { PredictionMatch, PrematchForecast } from "@/types/predictions";
 import { getTranslations, type Locale } from "@/app/util/i18n/translations";
 import type { ScorePair } from "@/app/util/predictions/matchResult";
-import { settlePrematchForecast, type MarketSettlement } from "@/app/util/predictions/marketSettlement";
-import { forecastRecords, reportMarkets } from "./prematchSummary";
+import { settlePrematchForecast, type SourcedSettlement } from "@/app/util/predictions/marketSettlement";
+import { forecastRecords, reportMarkets, unconfirmedReportMarkets } from "./prematchSummary";
 import PrematchForecastHistory from "./PrematchForecastHistory";
 
 const outcomes = [
@@ -10,18 +10,23 @@ const outcomes = [
 ] as const;
 
 const outcomeLabel = (value: string | number | null | undefined) => outcomes.find(([key]) => key === value)?.[2];
-const verdictStyles = {
-    correct: ["correct", "text-emerald-700 dark:text-emerald-400"],
-    incorrect: ["incorrect", "text-red-700 dark:text-red-400"],
-    unavailable: ["no_forecast", "text-gray-600 dark:text-gray-400"],
-} as const;
+const quiet = "font-normal text-gray-600 dark:text-gray-400";
+const verdict = (row: SourcedSettlement): [string, string] => {
+    if (row.source === "report") return ["report_forecast_unconfirmed", quiet];
+    if (row.status === "correct") return ["correct", "text-emerald-700 dark:text-emerald-400"];
+    if (row.status === "incorrect") return ["incorrect", "text-red-700 dark:text-red-400"];
+    return ["no_forecast", quiet];
+};
+const finite = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
 
-function ForecastSettlement({ markets, score90, goals, t, format }: {
-    markets: PrematchForecast["markets"] | null | undefined; score90: ScorePair; goals: unknown;
+function ForecastSettlement({ recorded, report, score90, t, format }: {
+    recorded: PrematchForecast["markets"] | null; report: PrematchForecast["markets"] | null; score90: ScorePair;
     t: (key: string) => string; format: (n: number) => string;
 }) {
-    const settled = settlePrematchForecast(markets, score90);
-    const label = (row: MarketSettlement, value: string | null) => {
+    const settled = settlePrematchForecast(recorded, score90, report);
+    const recordedGoals = recorded?.total_goals?.prediction;
+    const reportGoals = finite(recordedGoals) ? null : report?.total_goals?.prediction;
+    const label = (row: SourcedSettlement, value: string | null) => {
         if (!value) return "–";
         return row.key === "result" ? t(outcomeLabel(value) ?? value) : t(value === "YES" ? "yes" : value === "NO" ? "no" : value);
     };
@@ -35,19 +40,19 @@ function ForecastSettlement({ markets, score90, goals, t, format }: {
             </thead>
             <tbody className="divide-y divide-gray-200 dark:divide-gray-700">
                 {rows.map(([name, row]) => {
-                    const [verdict, color] = verdictStyles[row.status];
+                    const [text, color] = verdict(row);
                     return <tr key={row.key}>
                         <th scope="row" className={`${cell} font-medium`}>{name}</th>
                         <td className={cell}>{label(row, row.prediction)}</td>
                         <td className={cell}>{label(row, row.actualOutcome)}</td>
-                        <td className={`py-2 font-semibold ${color}`}>{t(verdict)}</td>
+                        <td className={`py-2 font-semibold ${color}`}>{t(text)}</td>
                     </tr>;
                 })}
                 <tr>
                     <th scope="row" className={`${cell} font-medium`}>{t("forecast_goals")}</th>
-                    <td className={`${cell} tabular-nums`}>{typeof goals === "number" && Number.isFinite(goals) ? format(goals) : "–"}</td>
+                    <td className={`${cell} tabular-nums`}>{finite(recordedGoals) ? format(recordedGoals) : finite(reportGoals) ? format(reportGoals) : "–"}</td>
                     <td className={`${cell} tabular-nums`}>{score90.home + score90.away}</td>
-                    <td className="py-2" />
+                    <td className={`py-2 ${quiet}`}>{finite(reportGoals) ? t("report_forecast_unconfirmed") : ""}</td>
                 </tr>
             </tbody>
         </table>
@@ -105,7 +110,8 @@ export default function MatchForecastSummary({ match, status, score90, locale }:
                 </div>
             </div>
         </>}
-        {score90 && <ForecastSettlement markets={markets} score90={score90} goals={goals} t={t} format={number.format} />}
+        {score90 && <ForecastSettlement recorded={latest?.record.markets ?? null} report={unconfirmedReportMarkets(match)}
+            score90={score90} t={t} format={number.format} />}
         {records.length > 1 && <details className="mt-4">
             <summary className="cursor-pointer py-1 text-sm font-medium">{t("forecast_history")}</summary>
             <PrematchForecastHistory history={match?.prematch_forecasts} />

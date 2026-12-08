@@ -3,6 +3,7 @@
 import { useLanguage } from "@/app/components/common/LanguageProvider";
 import type { MatchResult, ModelPrediction } from "@/types/predictions";
 import { useOptionalMatchPredictionVariant } from "./MatchPredictionVariantProvider";
+import { latestRecordMarkets } from "./prematchSummary";
 
 interface StatItem {
     type: string;
@@ -64,10 +65,11 @@ function getXgWinner(xgHome: number | null, xgAway: number | null): MatchResult 
     return "DRAW";
 }
 
-function getBestConfidenceModel(models: [string, ModelPrediction][]): [string, ModelPrediction] | null {
-    let best: [string, ModelPrediction] | null = null;
-    for (const model of models) {
-        if ((model[1].confidence ?? -1) > (best?.[1].confidence ?? -1)) best = model;
+function getBestConfidenceModel(models: [string, ModelPrediction][]): [string, number] | null {
+    let best: [string, number] | null = null;
+    for (const [name, prediction] of models) {
+        const confidence = prediction.confidence;
+        if (typeof confidence === "number" && Number.isFinite(confidence) && confidence > (best?.[1] ?? -Infinity)) best = [name, confidence];
     }
     return best;
 }
@@ -93,7 +95,8 @@ function MetricCard({ label, home, away, homeTeam, awayTeam }: { label: string; 
 
 export default function PostMatchInsights({ homeTeam, awayTeam, homeScore, awayScore, actualResult, stats, xgHome, xgAway }: PostMatchInsightsProps) {
     const { t } = useLanguage();
-    const bundle = useOptionalMatchPredictionVariant()?.bundle;
+    const variantContext = useOptionalMatchPredictionVariant();
+    const bundle = variantContext?.bundle;
 
     const xg = getStat(stats, "Expected Goals (xG)");
     const totalShots = getStat(stats, "Total Shots");
@@ -106,10 +109,12 @@ export default function PostMatchInsights({ homeTeam, awayTeam, homeScore, awayS
     const xgWinner = getXgWinner(displayXgHome, displayXgAway);
     const resultFollowedXg = hasXg ? xgWinner === actualResult : null;
     const models = bundle?.models ?? [];
-    const modelHits = models.filter(([, prediction]) => prediction.correct === true).length;
     const bestConfidenceModel = getBestConfidenceModel(models);
-    const consensus = bundle?.consensus;
-    const consensusPrediction = consensus?.prediction ?? null;
+    const recordedPick = latestRecordMarkets(variantContext?.match)?.result?.prediction;
+    const recorded = recordedPick === "HOME" || recordedPick === "DRAW" || recordedPick === "AWAY" ? recordedPick : null;
+    const reportPick = bundle?.consensus?.prediction ?? null;
+    const reviewPick = recorded ?? reportPick;
+    const reviewNote = recorded ? t("consensus_pick") : reportPick ? t("report_forecast_unconfirmed") : t("no_prediction_review");
 
     const cards = [
         {
@@ -159,31 +164,17 @@ export default function PostMatchInsights({ homeTeam, awayTeam, homeScore, awayS
                 </div>
                 <div className="rounded-2xl border border-gray-200 bg-gray-50/80 p-4 dark:border-white/10 dark:bg-gray-800/50">
                     <div className="text-[11px] font-bold uppercase tracking-[0.18em] text-gray-500 dark:text-gray-400">{t("prediction_review")}</div>
-                    <div className={`mt-3 text-2xl font-black ${consensus?.correct == null ? "text-gray-500 dark:text-gray-400" : consensus.correct ? "text-emerald-400" : "text-red-400"}`}>
-                        {consensus?.correct == null ? "-" : consensus.correct ? t("correct") : t("incorrect")}
-                    </div>
-                    <div className="mt-2 text-sm text-gray-600 dark:text-gray-300">
-                        {consensusPrediction ? `${t("consensus_pick")}: ${outcomeLabel(consensusPrediction, t)}` : t("no_prediction_review")}
-                    </div>
+                    <div className="mt-3 text-2xl font-black text-gray-900 dark:text-white">{reviewPick ? outcomeLabel(reviewPick, t) : "-"}</div>
+                    <div className="mt-2 text-sm text-gray-600 dark:text-gray-300">{reviewNote}</div>
                 </div>
             </div>
 
             <div className="mt-4 grid gap-4 lg:grid-cols-2">
-                {models.length > 0 && (
+                {bestConfidenceModel && (
                     <div className="rounded-2xl border border-gray-200 bg-gray-50/80 p-4 dark:border-white/10 dark:bg-gray-800/50">
-                        <div className="flex items-center justify-between gap-3">
-                            <div>
-                                <div className="text-[11px] font-bold uppercase tracking-[0.18em] text-gray-500 dark:text-gray-400">{t("models_correct")}</div>
-                                <div className="mt-2 text-2xl font-black text-emerald-400">{modelHits}/{models.length}</div>
-                            </div>
-                            {bestConfidenceModel && (
-                                <div className="text-right">
-                                    <div className="text-[11px] font-bold uppercase tracking-[0.18em] text-gray-500 dark:text-gray-400">{t("best_confidence_model")}</div>
-                                    <div className="mt-2 text-sm font-bold text-gray-900 dark:text-white">{bestConfidenceModel[0]}</div>
-                                    <div className="text-xs text-gray-500 dark:text-gray-400">{bestConfidenceModel[1].confidence != null ? `${bestConfidenceModel[1].confidence.toFixed(1)}%` : "-"}</div>
-                                </div>
-                            )}
-                        </div>
+                        <div className="text-[11px] font-bold uppercase tracking-[0.18em] text-gray-500 dark:text-gray-400">{t("best_confidence_model")}</div>
+                        <div className="mt-2 text-sm font-bold text-gray-900 dark:text-white">{bestConfidenceModel[0]}</div>
+                        <div className="text-xs text-gray-500 dark:text-gray-400">{bestConfidenceModel[1].toFixed(1)}%</div>
                     </div>
                 )}
                 <div className="rounded-2xl border border-gray-200 bg-gray-50/80 p-4 dark:border-white/10 dark:bg-gray-800/50">

@@ -15,8 +15,19 @@ export function forecastRecords(history: History) {
     }).sort((a, b) => Date.parse(a.record.recorded_at) - Date.parse(b.record.recorded_at));
 }
 
+export function latestRecordMarkets(match: PredictionMatch | null | undefined): PrematchForecast["markets"] | null {
+    return forecastRecords(match?.prematch_forecasts).at(-1)?.record.markets ?? null;
+}
+
 export function reportMarkets(match: PredictionMatch | null, status: string): PrematchForecast["markets"] | null {
-    if (!match || status !== "upcoming") return null;
+    return match && status === "upcoming" ? marketsFromReport(match) : null;
+}
+
+export function unconfirmedReportMarkets(match: PredictionMatch | null | undefined): PrematchForecast["markets"] | null {
+    return match ? marketsFromReport(match) : null;
+}
+
+function marketsFromReport(match: PredictionMatch): PrematchForecast["markets"] | null {
     const variant = match.prediction_variants?.without_odds;
     if (!variant && (match.default_prediction_variant === "with_odds" || match.prediction_variants?.with_odds)) return null;
     const consensus = variant ? variant.consensus : match.predictions.consensus;

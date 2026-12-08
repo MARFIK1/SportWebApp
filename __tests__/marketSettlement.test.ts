@@ -169,13 +169,23 @@ describe("settlePrematchForecast", () => {
 
     it("settles the published 1X2 and BTTS picks against the score after 90 minutes", () => {
         const { result, btts } = settlePrematchForecast(markets, { home: 1, away: 1 });
-        expect(result).toMatchObject({ prediction: "HOME", actualOutcome: "DRAW", probability: 42, status: "incorrect" });
-        expect(btts).toMatchObject({ prediction: "YES", actualOutcome: "YES", probability: 55, status: "correct" });
+        expect(result).toMatchObject({ prediction: "HOME", actualOutcome: "DRAW", probability: 42, status: "incorrect", source: "prematch_record" });
+        expect(btts).toMatchObject({ prediction: "YES", actualOutcome: "YES", probability: 55, status: "correct", source: "prematch_record" });
+    });
+
+    it("shows a report value for a market without a saved record but never settles it", () => {
+        const report = { ...markets, btts: { prediction: "NO", probabilities_pct: { NO: 60 } } };
+        const onlyReport = settlePrematchForecast(null, { home: 1, away: 1 }, report);
+        expect(onlyReport.result).toMatchObject({ prediction: "HOME", actualOutcome: "DRAW", status: "unavailable", source: "report" });
+        expect(onlyReport.btts).toMatchObject({ prediction: "NO", actualOutcome: "YES", status: "unavailable", source: "report" });
+        const mixed = settlePrematchForecast({ ...markets, btts: null }, { home: 1, away: 1 }, report);
+        expect(mixed.result).toMatchObject({ status: "incorrect", source: "prematch_record" });
+        expect(mixed.btts).toMatchObject({ prediction: "NO", status: "unavailable", source: "report" });
     });
 
     it("leaves a missing forecast unsettled instead of counting it as a miss", () => {
         const missing = settlePrematchForecast(null, { home: 0, away: 1 });
-        expect(missing.result).toMatchObject({ prediction: null, actualOutcome: "AWAY", status: "unavailable" });
+        expect(missing.result).toMatchObject({ prediction: null, actualOutcome: "AWAY", status: "unavailable", source: null });
         expect(missing.btts).toMatchObject({ prediction: null, actualOutcome: "NO", status: "unavailable" });
         const partial = settlePrematchForecast({ ...markets, btts: null }, { home: 0, away: 1 });
         expect(partial.result.status).toBe("incorrect");
