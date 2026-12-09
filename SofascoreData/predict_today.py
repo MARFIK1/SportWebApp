@@ -3869,7 +3869,7 @@ def _refresh_report_model_release(report: Dict) -> None:
 def _serialize_prediction_bundle(preds: Dict, market_predictions: Dict, actual_result: Optional[str]) -> Dict:
     predictions_data = {}
     for model_name, pred_data in preds.items():
-        if model_name == 'consensus':
+        if model_name == 'consensus' or pred_data.get('abstained'):
             continue
 
         model_pred = pred_data.get('prediction')
@@ -3901,12 +3901,14 @@ def _serialize_prediction_bundle(preds: Dict, market_predictions: Dict, actual_r
         'decision_policy_applied': cons.get('decision_policy_applied', False),
         'input_quality': cons.get('input_quality'),
     }
+    if cons.get('abstained_models'):
+        consensus_data['abstained_models'] = list(cons['abstained_models'])
 
     market_data = {}
     for target_name, target_preds in market_predictions.items():
         target_models = {}
         for model_name, pred_data in target_preds.items():
-            if model_name == 'consensus':
+            if model_name == 'consensus' or pred_data.get('abstained'):
                 continue
             target_models[model_name] = {
                 'prediction': pred_data.get('prediction'),
@@ -3927,6 +3929,8 @@ def _serialize_prediction_bundle(preds: Dict, market_predictions: Dict, actual_r
                 'input_quality': target_cons.get('input_quality'),
             },
         }
+        if target_cons.get('abstained_models'):
+            market_data[target_name]['consensus']['abstained_models'] = list(target_cons['abstained_models'])
 
     payload = {
         'predictions': predictions_data,

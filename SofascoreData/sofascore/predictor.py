@@ -80,6 +80,7 @@ COMPETITION_TYPES = ['league', 'cups', 'european', 'international']
 DEFAULT_OPTUNA_SEED = 42
 LSTM_NO_VALID_TEST_SEQUENCES = 'no_valid_untouched_test_sequences'
 LSTM_INSUFFICIENT_ROW_HISTORY = 'insufficient_pre_match_team_history'
+LSTM_BENCHMARK_ONLY = 'benchmark_model_without_deployment_refit'
 
 
 def _lstm_feature_frame(source_df, indices, feature_names):
@@ -481,6 +482,17 @@ def _fit_frozen_probability_calibrators(
         'rows': int(len(y_calibration)),
         'class_labels': calibrated_labels,
     }
+
+
+def _lstm_has_team_history(model, features: Dict) -> bool:
+    if not getattr(model, '_fitted', False):
+        return False
+    history = getattr(model, 'team_history', {}) or {}
+    match_date = features.get('_date', 'z')
+    return all(
+        sum(1 for item in history.get(features.get(key, ''), []) if item[0] < match_date) >= SEQ_LEN
+        for key in ('_home_team', '_away_team')
+    )
 
 
 def _resolve_classification_prediction_model(model_data, raw_frame, scaler=None):
@@ -4064,6 +4076,12 @@ class UniversalPredictor:
             proba = prediction_model.predict_single(lstm_features)
             pred = int(np.argmax(proba))
             deployment_refit = prediction_model is not model
+            if not deployment_refit:
+                abstain_reason = LSTM_BENCHMARK_ONLY
+            elif not _lstm_has_team_history(prediction_model, lstm_features):
+                abstain_reason = LSTM_INSUFFICIENT_ROW_HISTORY
+            else:
+                abstain_reason = None
 
             result = {
                 'prediction': class_names.get(pred, str(pred)),
@@ -4083,6 +4101,9 @@ class UniversalPredictor:
                 'input_quality': input_quality,
                 CARD_PROFILE_FIELD: self.get_card_settlement_profile(target),
             }
+            if abstain_reason:
+                result['abstained'] = True
+                result['abstain_reason'] = abstain_reason
             return result
 
         cal_model = model_data.get('calibrated_model')
@@ -4181,7 +4202,12 @@ class UniversalPredictor:
 
         class_names = config['class_names']
         from collections import Counter
-        votes = [p['prediction_int'] for p in predictions.values() if 'prediction_int' in p]
+        voters = {
+            name: p for name, p in predictions.items()
+            if 'prediction_int' in p and not p.get('abstained')
+        }
+        abstained = sorted(name for name, p in predictions.items() if p.get('abstained'))
+        votes = [p['prediction_int'] for p in voters.values()]
         if not votes:
             return predictions
 
@@ -4197,13 +4223,13 @@ class UniversalPredictor:
 
         if consensus_weights:
             for model_name, weight in consensus_weights.items():
-                probs = predictions.get(model_name, {}).get('probabilities', {})
+                probs = voters.get(model_name, {}).get('probabilities', {})
                 if not probs:
                     continue
                 weighted_probs.append((probs, float(weight)))
                 weight_total += float(weight)
 
-        all_probs = [p.get('probabilities', {}) for p in predictions.values() if p.get('probabilities')]
+        all_probs = [p.get('probabilities', {}) for p in voters.values() if p.get('probabilities')]
         avg_probabilities = {}
         if weighted_probs and weight_total > 0:
             for label in class_names.values():
@@ -4247,6 +4273,8 @@ class UniversalPredictor:
             'input_quality': input_quality,
             CARD_PROFILE_FIELD: self.get_card_settlement_profile(target),
         }
+        if abstained:
+            predictions['consensus']['abstained_models'] = abstained
 
         return predictions
 
