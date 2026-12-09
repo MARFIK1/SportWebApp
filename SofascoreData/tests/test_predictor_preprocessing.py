@@ -212,6 +212,40 @@ class PredictorPreprocessingTests(unittest.TestCase):
         self.assertEqual(over_meta["feature_set_name"], "odds_available")
         self.assertEqual(cards_meta["feature_set_name"], "odds_available")
 
+    def test_results_only_feature_set_drops_match_statistics(self):
+        frame = pd.DataFrame({
+            "date": ["2026-01-01", "2026-01-08", "2026-01-15"],
+            "label_result_int": [0, 1, 2],
+            "home_form_points": [3, 1, 0],
+            "elo_diff": [12.0, -4.0, 0.5],
+            "h2h_home_win_rate": [0.5, 0.2, 0.33],
+            "home_form_xg_for": [1.2, 0.8, 1.5],
+            "home_corner_form_avg_for": [5.0, 6.0, 4.0],
+            "home_card_form_avg": [2.0, 1.0, 3.0],
+            "home_stats_possession_for": [55.0, 48.0, 51.0],
+            "home_stats_new_metric_for": [1.0, 2.0, 3.0],
+        })
+        predictor = UniversalPredictor("data")
+
+        with patch.dict(os.environ, {"SOFASCORE_FEATURE_SET": "results_only"}):
+            results_x, _, results_meta = predictor.prepare_data(frame, "result")
+        with patch.dict(os.environ, {"SOFASCORE_FEATURE_SET": "pre_match_safe"}):
+            safe_x, _, _ = predictor.prepare_data(frame, "result")
+
+        self.assertEqual(results_meta["feature_set_name"], "results_only")
+        self.assertEqual(
+            sorted(results_x.columns),
+            ["elo_diff", "h2h_home_win_rate", "home_form_points"],
+        )
+        self.assertIn("home_stats_possession_for", safe_x.columns)
+        self.assertIn("home_stats_new_metric_for", safe_x.columns)
+        self.assertIn("home_form_xg_for", safe_x.columns)
+
+        auto_env = {"SOFASCORE_FEATURE_SET": "results_only", "SOFASCORE_ALLOW_AUTO_FEATURES": "1"}
+        with patch.dict(os.environ, auto_env):
+            with self.assertRaisesRegex(ValueError, "results_only"):
+                predictor.prepare_data(frame, "result")
+
     def test_thesis_core_scope_excludes_experimental_models(self):
         predictor = UniversalPredictor("data")
         configs = predictor._build_model_configs("result")

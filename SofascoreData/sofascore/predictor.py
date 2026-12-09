@@ -1111,6 +1111,11 @@ def _is_live_safe_feature(column: str) -> bool:
 
 
 PRE_MATCH_SAFE_FEATURE_COLUMNS = [c for c in FEATURE_COLUMNS if _is_live_safe_feature(c)]
+MATCH_STATISTIC_FEATURE_TOKENS = ('stats_', 'xg', 'corner', 'card')
+RESULTS_ONLY_FEATURE_COLUMNS = [
+    c for c in PRE_MATCH_SAFE_FEATURE_COLUMNS
+    if not any(token in c for token in MATCH_STATISTIC_FEATURE_TOKENS)
+]
 ODDS_AVAILABLE_FEATURE_COLUMNS = PRE_MATCH_SAFE_FEATURE_COLUMNS + [
     c for c in FEATURE_COLUMNS if _is_odds_feature(c)
 ]
@@ -1123,6 +1128,7 @@ LINEUP_WITH_ODDS_FEATURE_COLUMNS = (
 
 FEATURE_SETS = {
     'pre_match_safe': PRE_MATCH_SAFE_FEATURE_COLUMNS,
+    'results_only': RESULTS_ONLY_FEATURE_COLUMNS,
     'lineup_available': LINEUP_AVAILABLE_FEATURE_COLUMNS,
     'odds_available': ODDS_AVAILABLE_FEATURE_COLUMNS,
     'lineup_with_odds': LINEUP_WITH_ODDS_FEATURE_COLUMNS,
@@ -1882,6 +1888,13 @@ class UniversalPredictor:
             feature_set_name == 'auto' or
             os.environ.get('SOFASCORE_ALLOW_AUTO_FEATURES') in ('1', 'true', 'True')
         )
+        if feature_set_name == 'results_only':
+            if allow_auto_features:
+                raise ValueError(
+                    "Feature set 'results_only' uses only its explicit column list; "
+                    "automatic feature discovery cannot be enabled with it."
+                )
+            new_features = []
         safe_auto_features = [
             c for c in new_features
             if c.startswith(SAFE_AUTO_FEATURE_PREFIXES) and _is_live_safe_feature(c)
