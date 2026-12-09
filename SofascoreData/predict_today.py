@@ -71,6 +71,9 @@ MODEL_VARIANT_CONFIG = {
     },
 }
 DEFAULT_PREDICTION_VARIANT = 'without_odds'
+SELECTED_VARIANTS: Optional[set] = None
+SELECTED_EVENT_ID: Optional[str] = None
+ALLOW_TRAINING = True
 MATCH_EVENTS_FILENAME = 'match_events.json'
 MATCH_EVENTS_SCHEMA_VERSION = 1
 MATCH_LINEUPS_FILENAME = 'match_lineups.json'
@@ -239,6 +242,8 @@ def load_models(variant_names: Optional[List[str]] = None):
     data_dir = DATA_DIR
     predictors = {}
     selected_variants = set(variant_names) if variant_names else None
+    if SELECTED_VARIANTS is not None:
+        selected_variants = set(SELECTED_VARIANTS) if selected_variants is None else selected_variants & SELECTED_VARIANTS
 
     for variant_name, variant_config in MODEL_VARIANT_CONFIG.items():
         if selected_variants is not None and variant_name not in selected_variants:
@@ -257,6 +262,9 @@ def load_models(variant_names: Optional[List[str]] = None):
         elif variant_name != DEFAULT_PREDICTION_VARIANT:
             print(f"[WARN] No saved models found for variant '{variant_name}' at {models_path}")
             continue
+        elif not ALLOW_TRAINING:
+            print(f"No saved {variant_name} model at {models_path}; stopping without training (--no-train).")
+            sys.exit(1)
         else:
             print("No saved default models found. Training from scratch...")
             predictor = _create_predictor(UniversalPredictor, data_dir)
@@ -1262,7 +1270,15 @@ def find_matches_for_date(target_date: str) -> list:
                 except Exception:
                     pass
     
-    return [_strip_internal_match_fields(m) for m in seen_matches.values()]
+    return _selected_event_matches([_strip_internal_match_fields(m) for m in seen_matches.values()])
+
+
+def _is_selected_event(match: Dict) -> bool:
+    return SELECTED_EVENT_ID is None or str(match.get('event_id')) == SELECTED_EVENT_ID
+
+
+def _selected_event_matches(matches: list) -> list:
+    return [m for m in matches if _is_selected_event(m)]
 
 
 def _include_competition_in_daily(comp_data: Optional[Dict]) -> bool:
@@ -5615,9 +5631,38 @@ def _atomic_write_json(path: Path, data: Dict):
                 pass
 
 
+def _keep_unselected_report_entries(report: Dict, target_date: str):
+    # Every mode saves through here, so with --event-id the other matches are restored from disk in their saved form.
+    if SELECTED_EVENT_ID is None:
+        return
+    previous = load_existing_report(target_date)
+    if not previous:
+        return
+    selected = [m for m in report.get('matches', []) if _is_selected_event(m)]
+    selected_keys = {key for m in selected for key in _report_match_keys(m)}
+    merged, kept = [], []
+    for old in previous.get('matches', []):
+        legacy_same_match = _event_match_key(old.get('event_id')) is None and selected_keys.intersection(_report_match_keys(old))
+        if _is_selected_event(old) or legacy_same_match:
+            merged.extend(selected)
+            selected = []
+        else:
+            merged.append(old)
+            kept.append((old, 'status' in old, old.get('status')))
+    report['matches'] = merged + selected
+    _refresh_report_summary_counts(report)
+    _refresh_report_model_release(report)
+    for old, had_status, status in kept:
+        if had_status:
+            old['status'] = status
+        else:
+            old.pop('status', None)
+
+
 def save_report(report: Dict, target_date: str, *, fresh_results=()):
     """Save report to file (remove old one if status changed)."""
     target_date = validate_target_date(target_date)
+    _keep_unselected_report_entries(report, target_date)
     date_dir = _date_dir(target_date)
     sync_forecast_history(report, REPORTS_DIR, fresh_results)
 
@@ -5648,10 +5693,15 @@ def save_analysis(analysis_map: Dict, target_date: str):
     date_dir = _date_dir(target_date)
     path = date_dir / f"analysis.json"
 
+    matches = analysis_map
+    if SELECTED_EVENT_ID is not None and path.exists():
+        with open(path, 'r', encoding='utf-8') as f:
+            matches = {**(json.load(f).get('matches') or {}), **analysis_map}
+
     data = {
         'date': target_date,
         'generated_at': datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
-        'matches': analysis_map,
+        'matches': matches,
     }
 
     _atomic_write_json(path, data)
@@ -5824,9 +5874,21 @@ def main():
                         help='Max recent team-history matches per team to enrich with detailed stats')
     parser.add_argument('--no-report', action='store_true',
                         help='Do not save report to file')
+    parser.add_argument('--event-id', type=int, default=None,
+                        help='Limit predictions and report updates to one Sofascore event')
+    parser.add_argument('--variant', choices=sorted(MODEL_VARIANT_CONFIG), default=None,
+                        help='Load only this model variant (other variants are skipped, never trained)')
+    parser.add_argument('--no-train', action='store_true',
+                        help='Stop instead of training when the saved default model is missing')
     
     args = parser.parse_args()
-    global TEAM_HISTORY_ENRICH_STATS, TEAM_HISTORY_ENRICH_LIMIT
+    global TEAM_HISTORY_ENRICH_STATS, TEAM_HISTORY_ENRICH_LIMIT, SELECTED_VARIANTS, SELECTED_EVENT_ID, ALLOW_TRAINING
+    ALLOW_TRAINING = not args.no_train
+    if args.event_id is not None and args.event_id <= 0:
+        print('--event-id must be a positive Sofascore event id.')
+        sys.exit(2)
+    SELECTED_EVENT_ID = str(args.event_id) if args.event_id is not None else None
+    SELECTED_VARIANTS = {args.variant} if args.variant else None
     if args.enrich_team_history_stats:
         TEAM_HISTORY_ENRICH_STATS = True
     if args.team_history_stat_limit is not None:
@@ -5846,6 +5908,10 @@ def main():
     if TEAM_HISTORY_ENRICH_STATS:
         print(f"Team history stat enrichment enabled (limit: {TEAM_HISTORY_ENRICH_LIMIT} matches/team)")
         print()
+    if SELECTED_EVENT_ID:
+        print(f"Only event: {SELECTED_EVENT_ID}")
+    if SELECTED_VARIANTS:
+        print(f"Only model variant: {', '.join(sorted(SELECTED_VARIANTS))}")
     
     if args.refresh_lineups:
         existing_report = load_existing_report(target_date)
