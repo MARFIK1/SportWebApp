@@ -393,6 +393,68 @@ class PredictionInputContractTests(unittest.TestCase):
         self.assertEqual(features["season"], "World Cup 2026")
         self.assertEqual(features["home_table_points"], 1)
 
+    def test_renamed_team_keeps_form_and_h2h_by_team_id(self):
+        def played(event_id, date, home, home_id, away, away_id, home_score, away_score):
+            return {
+                "event_id": event_id, "date": date, "status": "finished", "season": "25/26",
+                "home_team": home, "home_team_id": home_id,
+                "away_team": away, "away_team_id": away_id,
+                "home_score": home_score, "away_score": away_score,
+            }
+
+        history = [
+            played(1, "2026-03-01", "Cracovia", 4901, "Pogoń Szczecin", 4902, 2, 0),
+            played(2, "2026-04-01", "Pogoń Szczecin", 4902, "Cracovia", 4901, 1, 1),
+            played(3, "2026-05-01", "Cracovia", 4901, "Legia", 4903, 3, 1),
+            played(4, "2026-07-25", "KS Cracovia", 4901, "Legia", 4903, 0, 0),
+            played(5, "2026-05-02", "Cracovia", 7777, "Legia", 4903, 0, 4),
+        ]
+        upcoming = {
+            "event_id": 6, "date": "2026-08-03", "season": "26/27",
+            "home": "KS Cracovia", "home_team_id": 4901,
+            "away": "Pogoń Szczecin", "away_team_id": 4902,
+        }
+
+        features = compute_features_for_upcoming(upcoming, history, team_history_matches=history)
+
+        self.assertEqual(features["home_team"], "KS Cracovia")
+        self.assertEqual(features["home_form10_matches"], 4)
+        self.assertEqual(features["home_form10_goals_for"], 6)
+        self.assertEqual(features["h2h_matches"], 2)
+        self.assertEqual(features["away_form10_matches"], 2)
+        self.assertEqual(history[0]["home_team"], "Cracovia")
+
+    def test_other_team_with_same_current_name_stays_separate(self):
+        def played(event_id, date, home, home_id, away, away_id, home_score, away_score):
+            return {
+                "event_id": event_id, "date": date, "status": "finished", "season": "26/27",
+                "home_team": home, "home_team_id": home_id,
+                "away_team": away, "away_team_id": away_id,
+                "home_score": home_score, "away_score": away_score,
+            }
+
+        history = [
+            played(1, "2026-07-25", "KS Cracovia", 4901, "Legia", 4903, 2, 0),
+            played(2, "2026-07-26", "KS Cracovia", 7777, "Pogoń Szczecin", 4902, 9, 0),
+        ]
+        upcoming = {
+            "event_id": 3, "date": "2026-08-03", "season": "26/27",
+            "home": "KS Cracovia", "home_team_id": 4901,
+            "away": "Pogoń Szczecin", "away_team_id": 4902,
+        }
+
+        features = compute_features_for_upcoming(upcoming, history, team_history_matches=history)
+        distinct = [history[0], {**history[1], "home_team": "Other club"}]
+        expected = compute_features_for_upcoming(upcoming, distinct, team_history_matches=distinct)
+
+        self.assertEqual(features["home_team"], "KS Cracovia")
+        self.assertEqual(features["home_form10_matches"], 1)
+        self.assertEqual(features["home_form10_goals_for"], 2)
+        self.assertEqual(features["h2h_matches"], 0)
+        self.assertEqual(features["home_table_matches"], 1)
+        self.assertEqual(features["home_elo"], expected["home_elo"])
+        self.assertEqual(history[1]["home_team"], "KS Cracovia")
+
     def test_odds_requirements_follow_target_artifact_features(self):
         class Predictor:
             feature_columns = []

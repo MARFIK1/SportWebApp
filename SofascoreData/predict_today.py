@@ -2995,11 +2995,46 @@ def _history_for_feature_generation(match: Dict, competition_history: List[Dict]
     return []
 
 
+def _with_current_team_names(matches: Optional[list], match: dict) -> Optional[list]:
+    # Feature code matches teams by name, so names are rewritten from IDs: a renamed club keeps its history
+    # and another club sharing the current name gets a distinct name.
+    current = {}
+    for side in ('home', 'away'):
+        team_id = match.get(f'{side}_team_id')
+        if team_id not in (None, '') and match.get(side):
+            current[str(team_id)] = match[side]
+    if not current or not matches:
+        return matches
+    current_names = set(current.values())
+
+    renamed = []
+    changed = False
+    for past in matches:
+        updates = {}
+        for side in ('home', 'away'):
+            team_id = past.get(f'{side}_team_id')
+            if team_id in (None, ''):
+                continue
+            old_name = past.get(f'{side}_team')
+            name = current.get(str(team_id))
+            if name is None and old_name in current_names:
+                name = f'{old_name} [{team_id}]'
+            if name is not None and old_name != name:
+                updates[f'{side}_team'] = name
+        if updates:
+            changed = True
+            past = {**past, **updates}
+        renamed.append(past)
+    return renamed if changed else matches
+
+
 def compute_features_for_upcoming(match: dict, historical_matches: list,
                                   lineups=None, club_stats_index=None,
                                   team_history_matches=None,
                                   card_settlement_profile=LEGACY_CARD_PROFILE) -> dict:
     fg = MLFeatureGenerator(card_settlement_profile=card_settlement_profile)
+    historical_matches = _with_current_team_names(historical_matches, match)
+    team_history_matches = _with_current_team_names(team_history_matches, match)
 
     upcoming_match = {
         'event_id': match.get('event_id'),
