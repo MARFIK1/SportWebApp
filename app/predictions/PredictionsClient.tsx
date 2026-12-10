@@ -11,7 +11,9 @@ import {
     getTeamFavoriteKey,
 } from "@/app/util/favorites/favorites";
 import { useStoredFavorites } from "@/app/util/favorites/useStoredFavorites";
-import { predictionCorrectness, resolvePredictionMatchResult } from "@/app/util/predictions/matchResult";
+import { resolvePredictionMatchResult } from "@/app/util/predictions/matchResult";
+import { settleConsensusResult } from "@/app/util/predictions/marketSettlement";
+import { consensusRowDisplay } from "./consensusRow";
 import { isFinishedMatchStatus, isUpcomingMatchStatus } from "@/app/util/data/matchStatus";
 
 interface PredictionsClientProps {
@@ -341,8 +343,10 @@ export default function PredictionsClient({ matches, leagues, teamIds }: Predict
                     const isFinished = resultState.isFinished;
                     const score = resultState.regularScore;
                     const penaltyScore = resultState.penaltyScore;
-                    const correct = predictionCorrectness(consensus?.prediction, match);
-                    const drawWatch = getDrawWatchSignalFromPredictions(match.predictions);
+                    const settlement = settleConsensusResult(match);
+                    const correct = settlement.status === "unavailable" ? null : settlement.status === "correct";
+                    const { consensus: shownConsensus, drawWatch } = consensusRowDisplay(match, isFinished);
+                    const unconfirmed = isFinished && settlement.source !== "prematch_record" && Boolean(consensus?.prediction);
 
                     return (
                         <div
@@ -396,7 +400,12 @@ export default function PredictionsClient({ matches, leagues, teamIds }: Predict
                                 </div>
 
                                 <div className="flex w-full min-w-0 flex-wrap items-center gap-2 sm:flex-1 sm:gap-4 xl:justify-end">
-                                    <ConsensusSummary consensus={consensus} drawWatch={drawWatch} t={t} />
+                                    <ConsensusSummary consensus={shownConsensus} drawWatch={drawWatch} t={t} />
+                                    {unconfirmed && (
+                                        <span className="rounded border border-gray-300 px-1.5 py-0.5 text-[11px] font-semibold text-gray-500 dark:border-gray-700 dark:text-gray-400 sm:text-xs">
+                                            {t("unconfirmed_forecast")}
+                                        </span>
+                                    )}
                                 </div>
 
                                 {isFinished && correct !== null && (

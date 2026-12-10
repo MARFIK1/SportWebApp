@@ -1,4 +1,5 @@
-import { parseScorePair, resultFromScorePair, type ScorePair } from "@/app/util/predictions/matchResult";
+import { parseScorePair, resolvePredictionMatchResult, resultFromScorePair, scoreAfter90, type ScorePair } from "@/app/util/predictions/matchResult";
+import { latestRecordMarkets, unconfirmedReportMarkets } from "@/app/match/[id]/prematchSummary";
 import { isFinishedMatchStatus } from "@/app/util/data/matchStatus";
 import type {
     ConsensusPrediction,
@@ -135,6 +136,15 @@ export function settlePrematchForecast(
         return { ...row, source: null };
     };
     return { result: settle("result", actualResult), btts: settle("btts", actualBtts) };
+}
+
+export function settleConsensusResult(match: PredictionMatch): SourcedSettlement {
+    const state = resolvePredictionMatchResult(match);
+    return settlePrematchForecast(
+        latestRecordMarkets(match),
+        scoreAfter90(state, state.regularScore),
+        unconfirmedReportMarkets(match),
+    ).result;
 }
 
 export function buildMarketSettlements({

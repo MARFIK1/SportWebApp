@@ -31,7 +31,7 @@ import PreMatchAnalysis from "./PreMatchAnalysis";
 import TournamentContext from "./TournamentContext";
 import { computeWorldCupBracketSlots, detectWorldCupFormat } from "./bracketConfig";
 import { findPredictionMatch, hasMatchForecast, repairMatchAnalysis, resolveMatchDisplayState } from "./matchData";
-import { parseScorePair, resolveSofascoreMatchResult } from "@/app/util/predictions/matchResult";
+import { parseScorePair, resolveSofascoreMatchResult, scoreAfter90 } from "@/app/util/predictions/matchResult";
 import { buildWorldCupSlotCandidatePairs, candidatePairForWinnerPlaceholder, formatWorldCupSlotCandidatePair, resolveWorldCupCandidatePlaceholderName, resolveWorldCupPredictionMatches, type WorldCupSlotCandidatePair } from "@/app/util/predictions/worldCupSlotResolver";
 
 interface StatDefinition {
@@ -637,8 +637,8 @@ export default async function Match({ params, searchParams }: PageProps) {
         hour: "2-digit", minute: "2-digit", timeZone: "Europe/Warsaw", timeZoneName: "short",
     }).format(kickoff) : predMatch?.start_time?.match(/^\d{1,2}:\d{2}$/)?.[0];
     const dayLabel = hasKickoff ? new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", year: "numeric", timeZone: "Europe/Warsaw" }).format(kickoff) : match.date.slice(0, 10);
-    const score90 = !isFinished ? null : normalTimeScore ?? (!wentToExtraTime && !decidedByPenalties && displayHomeScore != null && displayAwayScore != null
-        ? { home: displayHomeScore, away: displayAwayScore } : null);
+    const score90 = scoreAfter90({ isFinished, normalTimeScore, wentToExtraTime, decidedByPenalties },
+        displayHomeScore != null && displayAwayScore != null ? { home: displayHomeScore, away: displayAwayScore } : null);
     const showScore = isFinished || (isInProgress && displayHomeScore != null && displayAwayScore != null);
     const statusText = isFinished ? finishedStatusLabel : isInProgress ? t("live") :
         t(displayStatus === "postponed" || displayStatus === "canceled" ? displayStatus : displayStatus === "upcoming" ? "not_started" : "match_status_unknown");

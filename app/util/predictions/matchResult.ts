@@ -148,6 +148,14 @@ export function resolvePredictionMatchResult(match: PredictionMatch): ResolvedMa
     };
 }
 
+export function scoreAfter90(
+    state: Pick<ResolvedMatchResult, "isFinished" | "normalTimeScore" | "wentToExtraTime" | "decidedByPenalties">,
+    finalScore: ScorePair | null,
+): ScorePair | null {
+    if (!state.isFinished) return null;
+    return state.normalTimeScore ?? (!state.wentToExtraTime && !state.decidedByPenalties ? finalScore : null);
+}
+
 export function resolveSofascoreMatchResult(
     match: SofascoreMatch,
     predictionMatch: PredictionMatch | null | undefined,
