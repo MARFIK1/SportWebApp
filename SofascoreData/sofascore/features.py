@@ -52,6 +52,13 @@ class MLFeatureGenerator:
             and match.get('away_score') is not None
         )
 
+    def _played_before(self, matches, before_date):
+        return [
+            m for m in matches or []
+            if self._has_final_score(m)
+            and (not before_date or (m.get('date') or '') < before_date)
+        ]
+
     def _get_team_matches(self, team, matches, before_date):
         return [
             m for m in matches 
@@ -917,6 +924,9 @@ class MLFeatureGenerator:
         home_team = match.get('home_team')
         away_team = match.get('away_team')
         match_date = match.get('date')
+        all_matches = self._played_before(all_matches, match_date)
+        if team_history_matches is not None:
+            team_history_matches = self._played_before(team_history_matches, match_date)
         recent_matches = team_history_matches if team_history_matches is not None else all_matches
         match_season = match.get('season')
         if match_season not in (None, ''):
