@@ -9,6 +9,8 @@
   },
   "scripts": {
     "dev": "next dev --webpack",
+    "dev:offline": "node scripts/offline-matchday.mjs serve",
+    "offline:stage": "node scripts/offline-matchday.mjs",
     "dev:stable-data": "node scripts/dev-stable-data.mjs",
     "dev:thesis-demo": "node scripts/dev-thesis-demo.mjs",
     "dev:turbo": "next dev --turbo",
