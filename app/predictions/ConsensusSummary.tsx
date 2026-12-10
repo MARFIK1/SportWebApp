@@ -20,9 +20,11 @@ export default function ConsensusSummary({ consensus, drawWatch, t }: {
         }`}>
             {consensus.prediction}
         </span>
-        <span className="text-[11px] text-gray-500 dark:text-gray-400 sm:text-xs">
-            {consensus.agreement}
-        </span>
+        {consensus.agreement && (
+            <span className="text-[11px] text-gray-500 dark:text-gray-400 sm:text-xs">
+                {consensus.agreement}
+            </span>
+        )}
         <span className="text-[11px] text-gray-400 dark:text-gray-500 sm:text-xs">
             H:{percent(probabilities?.HOME)} D:{percent(probabilities?.DRAW)} A:{percent(probabilities?.AWAY)}
         </span>

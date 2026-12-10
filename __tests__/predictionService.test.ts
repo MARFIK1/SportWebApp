@@ -3,7 +3,9 @@ import fs from "fs";
 import {
     aggregateAccuracy,
     computeAccuracyOverTime,
+    computeCompetitionReliability,
     computeConsensusAccuracy,
+    computeConsensusConfidenceBuckets,
     findPlayerInLineupReports,
     computeResultTypeAccuracy,
     getMatchPrediction,
@@ -560,73 +562,119 @@ describe("match lineup snapshots", () => {
 });
 
 
-describe("computeConsensusAccuracy", () => {
-    it("derives correctness from actual result instead of trusting report flag", () => {
-        const r1 = report("2025-01-01", {}, [
-            { actual: "HOME", predictions: { LightGBM: "HOME" } },
-            { actual: "AWAY", predictions: { LightGBM: "HOME" } },
-            { actual: "DRAW", predictions: { LightGBM: "DRAW" } },
-        ]);
-        r1.matches[0].predictions.consensus = {
-            prediction: "HOME",
-            agreement: "1/1",
-            agreement_pct: 100,
-            votes: { HOME: 1, DRAW: 0, AWAY: 0 },
-            avg_probabilities: { HOME: 70, DRAW: 20, AWAY: 10 },
-            correct: false,
-        };
-        r1.matches[1].predictions.consensus = {
-            prediction: "HOME",
-            agreement: "1/1",
-            agreement_pct: 100,
-            votes: { HOME: 1, DRAW: 0, AWAY: 0 },
-            avg_probabilities: { HOME: 60, DRAW: 25, AWAY: 15 },
-            correct: true,
-        };
-        r1.matches[2].predictions.consensus = {
-            prediction: "DRAW",
-            agreement: "1/1",
-            agreement_pct: 100,
-            votes: { HOME: 0, DRAW: 1, AWAY: 0 },
-            avg_probabilities: { HOME: 20, DRAW: 55, AWAY: 25 },
-            correct: true,
-        };
+describe("consensus settlement from pre-match records", () => {
+    const consensus = (prediction: MatchResult | null) => ({
+        prediction,
+        agreement: prediction ? "1/1" : null,
+        agreement_pct: prediction ? 100 : null,
+        votes: {},
+        avg_probabilities: prediction ? { HOME: 40, DRAW: 30, AWAY: 30 } : {},
+        correct: null,
+    }) as unknown as PredictionMatch["predictions"]["consensus"];
+    const recorded = (
+        prediction: MatchResult,
+        recordedAt = "2026-11-28T14:00:00Z",
+        probabilities: Partial<Record<MatchResult, number>> | null = { HOME: 45, DRAW: 30, AWAY: 25 },
+    ) => ({
+        before_lineups: {
+            variant: "without_odds" as const,
+            generated_at: "2026-11-28T13:59:00Z",
+            recorded_at: recordedAt,
+            kickoff_at: "2026-11-28T15:00:00Z",
+            markets: { result: { prediction, probabilities_pct: probabilities }, btts: null, total_goals: null },
+        },
+    });
+    const finished = (fields: Partial<PredictionMatch>, reportPrediction: MatchResult | null = null): PredictionMatch => ({
+        id: "m",
+        league: "test",
+        comp_type: "league",
+        home_team: "A",
+        away_team: "B",
+        start_time: "",
+        status: "finished",
+        actual_cards: null,
+        actual_corners: null,
+        referee_name: null,
+        market_predictions: {},
+        ...fields,
+        predictions: { consensus: consensus(reportPrediction) },
+    }) as unknown as PredictionMatch;
 
-        const result = computeConsensusAccuracy(r1.matches as unknown as PredictionMatch[]);
+    it("counts only the confirmed pre-match record, not a later report forecast", () => {
+        const draw = finished({ actual_result: "DRAW", actual_score: "1-1", prematch_forecasts: recorded("HOME") }, "DRAW");
 
-        expect(result).toEqual({
-            correct: 2,
-            incorrect: 1,
-            total: 3,
-            accuracy_pct: 66.7,
-        });
+        expect(computeConsensusAccuracy([draw])).toEqual({ correct: 0, incorrect: 1, total: 1, accuracy_pct: 0 });
     });
 
-    it("does not count a finished match without a 1X2 forecast as a miss", () => {
-        const r1 = report("2025-01-01", {}, [
-            { actual: "DRAW", predictions: { LightGBM: "HOME" } },
-            { actual: "AWAY", predictions: {} },
-        ]);
-        r1.matches[0].predictions.consensus = {
-            prediction: "HOME",
-            agreement: "1/1",
-            agreement_pct: 100,
-            votes: { HOME: 1, DRAW: 0, AWAY: 0 },
-            avg_probabilities: { HOME: 42, DRAW: 32, AWAY: 26 },
-            correct: false,
+    it("ignores report-only forecasts and matches without a forecast", () => {
+        const recordedHit = finished({ actual_result: "HOME", actual_score: "2-0", prematch_forecasts: recorded("HOME") });
+        const reportOnly = finished({ actual_result: "AWAY", actual_score: "0-1" }, "AWAY");
+        const noForecast = finished({ actual_result: "AWAY", actual_score: "0-2" });
+
+        expect(computeConsensusAccuracy([recordedHit, reportOnly, noForecast]))
+            .toEqual({ correct: 1, incorrect: 0, total: 1, accuracy_pct: 100 });
+        expect(computeConsensusAccuracy([reportOnly, noForecast]).total).toBe(0);
+    });
+
+    it("ignores a record saved after kickoff", () => {
+        const late = finished({ actual_result: "HOME", actual_score: "1-0", prematch_forecasts: recorded("HOME", "2026-11-28T15:05:00Z") });
+
+        expect(computeConsensusAccuracy([late]).total).toBe(0);
+    });
+
+    it("settles a draw decided on penalties by the 90-minute score", () => {
+        const shootout = {
+            actual_result: "HOME" as const,
+            actual_score: "1-1",
+            actual_normal_time_score: "1-1",
+            actual_penalty_score: "4-3",
+            decided_by_penalties: true,
         };
-        r1.matches[1].predictions.consensus = {
-            prediction: null,
-            agreement: null,
-            agreement_pct: null,
-            votes: {},
-            avg_probabilities: {},
-            correct: null,
-        } as unknown as PredictionMatch["predictions"]["consensus"];
 
-        const result = computeConsensusAccuracy(r1.matches as unknown as PredictionMatch[]);
+        expect(computeConsensusAccuracy([finished({ ...shootout, prematch_forecasts: recorded("DRAW") })]))
+            .toEqual({ correct: 1, incorrect: 0, total: 1, accuracy_pct: 100 });
+        expect(computeConsensusAccuracy([finished({ ...shootout, prematch_forecasts: recorded("HOME") })]))
+            .toEqual({ correct: 0, incorrect: 1, total: 1, accuracy_pct: 0 });
+        const { actual_normal_time_score: _unused, ...withoutNormalTime } = shootout;
+        void _unused;
+        expect(computeConsensusAccuracy([finished({ ...withoutNormalTime, prematch_forecasts: recorded("DRAW") })]).total).toBe(0);
+    });
 
-        expect(result).toEqual({ correct: 0, incorrect: 1, total: 1, accuracy_pct: 0 });
+    const mockReport = (matches: PredictionMatch[]) => {
+        mockedFs.readFileSync.mockImplementation((fp: unknown) => {
+            if (!String(fp).includes("2026-11-28")) throw new Error("unknown " + String(fp));
+            return JSON.stringify({ ...report("2026-11-28", {}), matches });
+        });
+    };
+
+    it("uses the pre-match record in the competition and confidence panels", () => {
+        mockReport([
+            finished({ actual_result: "DRAW", actual_score: "1-1", prematch_forecasts: recorded("HOME", undefined, { HOME: 42, DRAW: 32, AWAY: 26 }) }, "DRAW"),
+            finished({ actual_result: "AWAY", actual_score: "0-1" }),
+            finished({ actual_result: "AWAY", actual_score: "0-1" }, "AWAY"),
+        ]);
+
+        expect(computeCompetitionReliability(["2026-11-28"])).toEqual([expect.objectContaining({
+            competitionKey: "league/test", correct: 0, incorrect: 1, total: 1, accuracy_pct: 0, avg_confidence_pct: 42,
+        })]);
+        const buckets = computeConsensusConfidenceBuckets(["2026-11-28"]).filter((row) => row.total > 0);
+        expect(buckets).toEqual([expect.objectContaining({ label: "40-45", correct: 0, total: 1, avg_confidence_pct: 42 })]);
+    });
+
+    it("creates no panel sample from a report without pre-match records", () => {
+        mockReport([finished({ actual_result: "HOME", actual_score: "2-0" }, "HOME")]);
+
+        expect(computeCompetitionReliability(["2026-11-28"])).toEqual([]);
+        expect(computeConsensusConfidenceBuckets(["2026-11-28"]).every((row) => row.total === 0)).toBe(true);
+    });
+
+    it("keeps a record without probability in competition accuracy but not in a confidence bucket", () => {
+        mockReport([finished({ actual_result: "HOME", actual_score: "2-0", prematch_forecasts: recorded("HOME", undefined, null) })]);
+
+        expect(computeCompetitionReliability(["2026-11-28"])).toEqual([expect.objectContaining({
+            correct: 1, total: 1, accuracy_pct: 100, avg_confidence_pct: null,
+        })]);
+        expect(computeConsensusConfidenceBuckets(["2026-11-28"]).every((row) => row.total === 0)).toBe(true);
     });
 });
 

@@ -206,6 +206,26 @@ npm run dev
 
 The app reads `.data/` first and falls back to `SofascoreData/data/` during local development. If your data lives outside the repository, point the app to it with `SOFASCORE_DATA_DIR` and `SOFASCORE_REPORTS_DIR`.
 
+### Replay a matchday offline
+
+This replay checks that the app reads saved forecasts, keeps pre-match records unchanged and settles them after the match. It does not test the Sofascore scraper, the Python pipeline or model quality. No network access, Python, API key, training or deployment is needed.
+
+The data is a synthetic Premier League matchday built into `scripts/offline-matchday.mjs`: invented teams, event IDs, model releases and probabilities. Nothing has to be downloaded. To inspect the reports as files, write them to an empty directory:
+
+```bash
+npm run offline:stage -- generate ../offline-pack
+```
+
+The pack has three complete reports directories, `morning/`, `lineups/` and `settled/`. Each one contains `2026-11-27/predictions_unfinished.json` (an empty matchday) and `2026-11-28/predictions_unfinished.json`, except `settled/`, which has `2026-11-28/predictions_finished.json`. To replay your own copy of such a pack instead of the built-in one, set `SPORTWEBAPP_FIXTURES_DIR` to its directory in every terminal you use for the replay.
+
+**Run.** Run `npm install` first. Only one dev server can run per checkout, because servers share `.next/`. If one is already running, including a plain `npm run dev`, `npm run dev:offline` stops with an error and leaves the current stage unchanged. Then follow these steps:
+
+1. Run `npm run dev:offline -- --port 3100`. The server starts at the `morning` stage. Open <http://127.0.0.1:3100/match/990000001?date=2026-11-28> (North Quay FC vs Millbrook Vale FC). 1/X/2 is 49/28/23% and BTTS is 64%.
+2. In a second terminal in this repository, run `npm run offline:stage -- lineups` and refresh. BTTS changes to 55%. The morning 64% stays in the pre-match forecast comparison.
+3. Run `npm run offline:stage -- settled` and refresh. The score is 1-1, the 1X2 pick (home win) is incorrect and the BTTS pick (yes) is correct. Both pre-match forecasts are unchanged. On `/predictions?date=2026-11-28` the consensus shows 0/1. Eastmere Town vs Copperbridge FC (0-1, no forecast) is not in the denominator. `/?date=2026-11-27` is an empty matchday; `/?date=2026-11-26` shows a missing report.
+
+Run `npm run offline:stage -- morning` to reset. Stage switches write the reports into one temporary directory under the OS temp folder (`sportwebapp-replay-*`). The server reads reports only from there and uses an empty data directory next to them. `.data/`, `SofascoreData/data/` and `SofascoreData/reports/` are not changed. Team logos come only from `public/team-logos/` or a generated placeholder; set `NEXT_PUBLIC_DISABLE_REMOTE_LOGOS=1` to get the same behaviour in other local runs. Stop the server with Ctrl+C and check that the port is free before you start it again.
+
 Install Python dependencies:
 
 ```bash

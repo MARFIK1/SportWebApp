@@ -117,7 +117,12 @@ export default async function PredictionsDashboard({
                 <div className="relative overflow-hidden rounded-2xl border border-gray-200 bg-white p-4 text-center shadow-sm shadow-slate-900/5 dark:border-gray-800 dark:bg-gray-900/50 dark:shadow-black/10 sm:p-5">
                     <div className="absolute inset-y-0 left-0 w-1 bg-cyan-400" />
                     <div className="mb-2 text-xs uppercase tracking-[0.22em] text-gray-500 dark:text-gray-400">{t("consensus_accuracy")}</div>
-                    <div className="text-4xl font-bold text-emerald-400">{consensusAcc?.accuracy_pct ?? 0}%</div>
+                    {consensusAcc.total > 0 ? <>
+                        <div className="text-4xl font-bold text-emerald-400">{consensusAcc.accuracy_pct}%</div>
+                        <div className="mt-1 text-xs font-semibold text-gray-500 dark:text-gray-400">{consensusAcc.correct}/{consensusAcc.total}</div>
+                    </> : (
+                        <div className="py-2 text-lg font-semibold text-gray-500 dark:text-gray-400">{t("no_settled_forecasts")}</div>
+                    )}
                 </div>
                 <div className="relative overflow-hidden rounded-2xl border border-gray-200 bg-white p-4 text-center shadow-sm shadow-slate-900/5 dark:border-gray-800 dark:bg-gray-900/50 dark:shadow-black/10 sm:p-5">
                     <div className="absolute inset-y-0 left-0 w-1 bg-emerald-400" />

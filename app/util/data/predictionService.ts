@@ -7,9 +7,8 @@ import { isValidYmdDate, isWithinAppDataCutoff, normalizeReportDate, todayYmd } 
 import { PredictionReport, AnalysisReport, PredictionMatch, ModelAccuracy, ModelPrediction, ConsensusPrediction, MatchResult } from "@/types/predictions";
 import type { MatchEventSnapshot, MatchEventsArtifact, MatchTimelineEvent } from "@/types/matchEvents";
 import type { MatchLineupPlayer, MatchLineupSide, MatchLineupSnapshot, MatchLineupsArtifact, MatchPlayerOfTheMatch, MatchTopRatedPlayer } from "@/types/matchLineups";
-import { getConsensusConfidence } from "@/app/util/predictions/confidence";
 import { normalizePredictionMatchResult, predictionCorrectness } from "@/app/util/predictions/matchResult";
-import { isFinishedMatchStatus } from "./matchStatus";
+import { settleConsensusResult } from "@/app/util/predictions/marketSettlement";
 
 type RawPredictionMatch = Omit<PredictionMatch, "predictions"> & {
     predictions: Record<string, ModelPrediction>;
@@ -68,7 +67,7 @@ export interface CompetitionReliabilityRow {
     correct: number;
     incorrect: number;
     accuracy_pct: number;
-    avg_confidence_pct: number;
+    avg_confidence_pct: number | null;
 }
 
 export interface ConsensusConfidenceBucketRow {
@@ -1069,10 +1068,9 @@ function computeModelAccuracy(matches: PredictionMatch[]): Record<string, ModelA
 
 export function computeConsensusAccuracy(matches: PredictionMatch[]): ModelAccuracy {
     const settled = matches
-        .filter((m) => isFinishedMatchStatus(m.status) && m.actual_result)
-        .map((m) => predictionCorrectness((m.predictions.consensus as ConsensusPrediction | undefined)?.prediction, m))
-        .filter((correctness): correctness is boolean => correctness !== null);
-    const correct = settled.filter(Boolean).length;
+        .map(settleConsensusResult)
+        .filter((settlement) => settlement.status !== "unavailable");
+    const correct = settled.filter((settlement) => settlement.status === "correct").length;
     const total = settled.length;
     return {
         correct,
@@ -1313,46 +1311,51 @@ function roundPercent(value: number): number {
     return Math.round(value * 1000) / 10;
 }
 
-function emptyCompetitionStats(): CompetitionReliabilityRow & { confidenceSum: number } {
+type CompetitionStats = CompetitionReliabilityRow & { confidenceSum: number; confidenceCount: number };
+
+function emptyCompetitionStats(): CompetitionStats {
     return {
         competitionKey: "",
         total: 0,
         correct: 0,
         incorrect: 0,
         accuracy_pct: 0,
-        avg_confidence_pct: 0,
+        avg_confidence_pct: null,
         confidenceSum: 0,
+        confidenceCount: 0,
     };
 }
 
 export function computeCompetitionReliability(dates?: string[]): CompetitionReliabilityRow[] {
     const reportDates = dates ?? listAllReportDates();
-    const stats = new Map<string, CompetitionReliabilityRow & { confidenceSum: number }>();
+    const stats = new Map<string, CompetitionStats>();
 
     for (const date of reportDates) {
         const report = loadPredictionReport(date);
         if (!report) continue;
 
         for (const match of report.matches) {
-            const consensus = match.predictions.consensus as ConsensusPrediction | undefined;
-            const resolved = predictionCorrectness(consensus?.prediction, match);
-            if (resolved === null) continue;
+            const settlement = settleConsensusResult(match);
+            if (settlement.status === "unavailable") continue;
 
             const competitionKey = `${match.comp_type}/${match.league}`.toLowerCase().replace(/\\/g, "/");
             const current = stats.get(competitionKey) ?? { ...emptyCompetitionStats(), competitionKey };
             current.total += 1;
-            current.confidenceSum += getConsensusConfidence(consensus);
-            if (resolved) current.correct += 1;
+            if (settlement.probability != null) {
+                current.confidenceSum += settlement.probability;
+                current.confidenceCount += 1;
+            }
+            if (settlement.status === "correct") current.correct += 1;
             else current.incorrect += 1;
             stats.set(competitionKey, current);
         }
     }
 
     return Array.from(stats.values())
-        .map(({ confidenceSum, ...row }) => ({
+        .map(({ confidenceSum, confidenceCount, ...row }) => ({
             ...row,
             accuracy_pct: row.total > 0 ? roundPercent(row.correct / row.total) : 0,
-            avg_confidence_pct: row.total > 0 ? roundPercent(confidenceSum / row.total / 100) : 0,
+            avg_confidence_pct: confidenceCount > 0 ? roundPercent(confidenceSum / confidenceCount / 100) : null,
         }))
         .sort((a, b) => b.total - a.total || b.accuracy_pct - a.accuracy_pct || a.competitionKey.localeCompare(b.competitionKey));
 }
@@ -1383,11 +1386,11 @@ export function computeConsensusConfidenceBuckets(dates?: string[]): ConsensusCo
         if (!report) continue;
 
         for (const match of report.matches) {
-            const consensus = match.predictions.consensus as ConsensusPrediction | undefined;
-            const resolved = predictionCorrectness(consensus?.prediction, match);
-            if (resolved === null) continue;
+            const settlement = settleConsensusResult(match);
+            const confidence = settlement.probability;
+            if (settlement.status === "unavailable" || confidence == null) continue;
+            const resolved = settlement.status === "correct";
 
-            const confidence = getConsensusConfidence(consensus);
             const bucket = stats.find((row) => confidence >= row.min && (row.max === null || confidence < row.max));
             if (!bucket) continue;
 
