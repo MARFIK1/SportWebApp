@@ -7,20 +7,17 @@ import TeamLogo from "@/app/components/common/TeamLogo";
 import { useLanguage } from "@/app/components/common/LanguageProvider";
 import { getTeamFavoriteKey, toggleFavoriteValue } from "@/app/util/favorites/favorites";
 import { useStoredFavorites } from "@/app/util/favorites/useStoredFavorites";
-import { getProbabilityScale } from "@/app/util/predictions/confidence";
-import { resolvePredictionMatchResult, formatScorePair } from "@/app/util/predictions/matchResult";
+import { resolvePredictionMatchResult } from "@/app/util/predictions/matchResult";
 import type { PredictionMatch } from "@/types/predictions";
+import MatchdayForecast from "./MatchdayForecast";
+import { visibleMatchdayGroups, type MatchdaySection } from "./matchdayGroups";
 import s from "./MatchdayPreview.module.css";
 
 type View = "fixtures" | "analysis";
-interface Section {
-    dataPath: string; leagueName: string; slug: string; matches: PredictionMatch[];
-}
 interface Props {
     view: View; favoritesOnly: boolean; date: string; dates: string[]; hasReport: boolean;
-    sections: Section[]; teamIds: Record<string, number>; eventIds: Record<string, number>;
+    sections: MatchdaySection[]; teamIds: Record<string, number>; eventIds: Record<string, number>;
 }
-const outcomes = [["HOME", "1"], ["DRAW", "X"], ["AWAY", "2"]] as const;
 
 function Star({ active, label, toggle }: { active: boolean; label: string; toggle: () => void }) {
     return <button className={s.star} type="button" aria-label={label} title={label} aria-pressed={active} onClick={toggle}>
@@ -35,38 +32,81 @@ function kickoff(match: PredictionMatch) {
     return match.start_time?.match(/(?:^|T)(\d{1,2}:\d{2})/)?.[1] ?? "–";
 }
 
+const byKickoff = (a: PredictionMatch, b: PredictionMatch) =>
+    kickoff(a).localeCompare(kickoff(b)) || a.home_team.localeCompare(b.home_team);
+
 export default function MatchdayPreview({ view, favoritesOnly, date, dates, hasReport, sections, teamIds, eventIds }: Props) {
     const { locale, t } = useLanguage();
     const router = useRouter();
     const [favorites, setFavorites] = useStoredFavorites();
     const teamKey = (name: string) => getTeamFavoriteKey(teamIds[name] ?? null, name);
+    const isFavoriteTeam = (name: string) => favorites.teams.includes(teamKey(name));
+    const isFavoriteLeague = (slug: string) => favorites.leagues.includes(slug);
     const toggle = (group: "teams" | "leagues", key: string) => setFavorites(prev => ({
         ...prev, [group]: toggleFavoriteValue(prev[group], key),
     }));
     const href = (nextDate = date, mode = view, only = favoritesOnly) =>
         `/?date=${nextDate}&view=${mode}${only ? "&favorites=1" : ""}`;
     const index = dates.indexOf(date);
-    const visible = sections.map(section => ({
-        ...section,
-        matches: section.matches.filter(m => !favoritesOnly || favorites.leagues.includes(section.slug) ||
-            [m.home_team, m.away_team].some(name => favorites.teams.includes(teamKey(name))))
-            .sort((a, b) => kickoff(a).localeCompare(kickoff(b)) || a.home_team.localeCompare(b.home_team)),
-    })).filter(section => section.matches.length);
-    const matches = visible.flatMap(section => section.matches);
+
+    const { favorites: favoriteRows, leagues, shownMatches } = visibleMatchdayGroups(sections, {
+        isFavoriteMatch: m => isFavoriteTeam(m.home_team) || isFavoriteTeam(m.away_team),
+        isFavoriteLeague, favoritesOnly, order: byKickoff,
+    });
+    const allMatches = sections.flatMap(section => section.matches);
+
     const dateFormat = new Intl.DateTimeFormat(locale === "pl" ? "pl-PL" : "en-GB", {
         weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC",
     });
     const dayLabel = (d: string) => dateFormat.format(new Date(d + "T12:00:00Z"));
-    function team(name: string) {
+    const matchHref = (id: number) => `/match/${id}?date=${date}${view === "fixtures" ? "&view=fixtures" : ""}${favoritesOnly ? "&favorites=1" : ""}`;
+
+    function team(name: string, goals: number | null) {
         const key = teamKey(name);
         const active = favorites.teams.includes(key);
         return <div className={s.team}>
-            {teamIds[name] ? <TeamLogo teamId={teamIds[name]} size={23} alt="" /> :
+            {teamIds[name] ? <TeamLogo teamId={teamIds[name]} size={18} alt="" /> :
                 <span aria-hidden="true" className={s.badge}>{name.split(/\s+/).slice(0, 2).map(p => p[0]).join("")}</span>}
-            <span>{name}</span>
+            <span className={s.name}>{name}</span>
             <Star active={active} label={`${t(active ? "unfavorite_team" : "favorite_team")}: ${name}`} toggle={() => toggle("teams", key)} />
+            <b className={s.goals}>{goals ?? ""}</b>
         </div>;
     }
+
+    function row(match: PredictionMatch, leagueName?: string) {
+        const id = match.event_id ?? eventIds[`${match.home_team}_vs_${match.away_team}_${date}`];
+        const { regularScore, isFinished, displayStatus } = resolvePredictionMatchResult(match);
+        const status = isFinished ? "ft" : displayStatus === "inprogress" ? "live" : displayStatus === "postponed" ? "postponed" :
+            displayStatus === "canceled" ? "canceled" : null;
+        const statusLabel = status === "ft" ? t("matchday_full_time") : status ? t(status) : null;
+        return <article key={match.id} id={id ? `match-${id}` : undefined} className={s.row} data-status={status ?? "upcoming"}>
+            <div className={s.time}>
+                <span>{kickoff(match)}</span>
+                {statusLabel && <small>{statusLabel}</small>}
+            </div>
+            <div className={s.teams}>
+                {leagueName && <small className={s.rowLeague}>{leagueName}</small>}
+                {team(match.home_team, regularScore?.home ?? null)}
+                {team(match.away_team, regularScore?.away ?? null)}
+            </div>
+            <div className={s.forecast}>
+                <MatchdayForecast consensus={match.predictions.consensus} view={view} t={t} />
+            </div>
+            {id ? <Link className={s.open} href={matchHref(id)} prefetch={false}
+                aria-label={`${match.home_team} vs ${match.away_team}`}><ChevronRightIcon /></Link> : <span />}
+        </article>;
+    }
+
+    const sectionId = (slug: string) => `league-${slug}`;
+    const jumpTargets = [
+        ...(favoriteRows.length ? [{ id: "league-favorites", label: t("matchday_favorite_teams"), count: favoriteRows.length }] : []),
+        ...leagues.map(section => ({ id: sectionId(section.slug), label: section.leagueName, count: section.matches.length })),
+    ];
+    const jumpTo = (id: string) => document.getElementById(id)?.scrollIntoView({ block: "start" });
+
+    const forecastColumns = <span aria-hidden="true" className={s.columns}>
+        {view === "analysis" ? <><span>1</span><span>X</span><span>2</span></> : <span>{t("matchday_pick")}</span>}
+    </span>;
 
     return <div className={s.board}>
         <header className={s.heading}>
@@ -90,57 +130,60 @@ export default function MatchdayPreview({ view, favoritesOnly, date, dates, hasR
                 </label>
                 <button aria-label={t("next_dates")} disabled={index >= dates.length - 1} onClick={() => router.push(href(dates[index + 1]))}><ChevronRightIcon /></button>
             </div>
+            {hasReport && <p className={s.summary}>
+                <span>{t("matchday_matches")} <b>{shownMatches.length}</b></span>
+                <span>{t("matchday_with_picks")} <b>{shownMatches.filter(m => m.predictions.consensus?.prediction).length}</b></span>
+            </p>}
             <nav className={s.filters} aria-label={t("filter_all_matches")}>
                 <Link href={href(date, view, false)} scroll={false} aria-current={!favoritesOnly ? "page" : undefined}>{t("filter_all_matches")}</Link>
-                <Link href={href(date, view, true)} scroll={false} aria-current={favoritesOnly ? "page" : undefined}><StarIcon />{t("favorites")}</Link>
+                <Link href={href(date, view, true)} scroll={false} aria-current={favoritesOnly ? "page" : undefined}><StarIcon aria-hidden="true" />{t("favorites")}</Link>
             </nav>
         </div>
-        {hasReport && <p className={s.summary}>
-            <span>{t("matchday_matches")}: <b>{matches.length}</b></span>
-            <span>{t("matchday_with_picks")}: <b>{matches.filter(m => m.predictions.consensus?.prediction).length}</b></span>
-        </p>}
-        {!matches.length && <p className={s.empty}>{t(!hasReport ? "report_unavailable" :
-            (favoritesOnly && sections.length ? "favorites_empty_title" : "no_matches_for_date_title"))}</p>}
-        {visible.map(section => <section key={section.dataPath} className={s.league}>
-            <header className={s.leagueHeader}>
-                <h2>{section.leagueName}</h2>
-                <Star active={favorites.leagues.includes(section.slug)} label={`${t(favorites.leagues.includes(section.slug) ? "unfavorite_league" : "favorite_league")}: ${section.leagueName}`} toggle={() => toggle("leagues", section.slug)} />
-                <Link href={`/league/${section.slug}`}>{t("view_standings")} <ChevronRightIcon /></Link>
-            </header>
-            <div aria-hidden="true" className={`${s.grid} ${s.columns}`}>
-                <span>{t("matchday_kickoff")}</span><span>{t("match")}</span><span>{t("matchday_score")}</span>
-                <span>{view === "analysis" ? "1 / X / 2" : t("matchday_pick")}</span>
+        <div className={s.layout}>
+            {jumpTargets.length > 1 && <nav className={s.leagueNav} aria-label={t("matchday_leagues")}>
+                <h2>{t("matchday_leagues")}</h2>
+                <ul>{jumpTargets.map(target => <li key={target.id}>
+                    <a href={`#${target.id}`} onClick={e => { e.preventDefault(); jumpTo(target.id); }}>
+                        <span>{target.label}</span>{target.count > 0 && <small>{target.count}</small>}
+                    </a>
+                </li>)}</ul>
+            </nav>}
+            <div className={s.main}>
+                {jumpTargets.length > 1 && <label className={s.jump}>
+                    <select aria-label={t("matchday_jump_to_league")} value="" onChange={e => jumpTo(e.target.value)}>
+                        <option value="" disabled>{t("matchday_jump_to_league")}</option>
+                        {jumpTargets.map(target => <option key={target.id} value={target.id}>
+                            {target.count > 0 ? `${target.label} (${target.count})` : target.label}
+                        </option>)}
+                    </select>
+                </label>}
+                {!shownMatches.length && <p className={s.empty}>{t(!hasReport ? "report_unavailable" :
+                    (favoritesOnly && allMatches.length ? "favorites_empty_title" : "no_matches_for_date_title"))}</p>}
+                {favoriteRows.length > 0 && <section id="league-favorites" className={`${s.league} ${s.favorites}`}>
+                    <header className={s.leagueHeader}>
+                        <StarIcon aria-hidden="true" className={s.favoriteMark} />
+                        <h2>{t("matchday_favorite_teams")}</h2>
+                        <span className={s.count}>{favoriteRows.length}</span>
+                        {forecastColumns}
+                    </header>
+                    {favoriteRows.map(({ match, section }) => row(match, section.leagueName))}
+                </section>}
+                {leagues.map(section => {
+                    const active = isFavoriteLeague(section.slug);
+                    return <section key={section.dataPath} id={sectionId(section.slug)} className={s.league}>
+                        <header className={s.leagueHeader}>
+                            <Star active={active} label={`${t(active ? "unfavorite_league" : "favorite_league")}: ${section.leagueName}`} toggle={() => toggle("leagues", section.slug)} />
+                            <h2><Link href={`/league/${section.slug}`} title={t("view_standings")}>{section.leagueName}</Link></h2>
+                            {section.matches.length > 0 && <span className={s.count}>{section.matches.length}</span>}
+                            {section.matches.length > 0 && forecastColumns}
+                        </header>
+                        {section.matches.map(match => row(match))}
+                        {section.movedToFavorites > 0 && <p className={s.moved}>
+                            {t("matchday_in_favorites")} <b>{section.movedToFavorites}</b>
+                        </p>}
+                    </section>;
+                })}
             </div>
-            {section.matches.map(match => {
-                const id = match.event_id ?? eventIds[`${match.home_team}_vs_${match.away_team}_${date}`];
-                const { regularScore, isFinished, displayStatus } = resolvePredictionMatchResult(match);
-                const consensus = match.predictions.consensus;
-                const pick = consensus?.prediction;
-                const probs = consensus?.avg_probabilities;
-                const scale = getProbabilityScale(probs);
-                const probability = (outcome: keyof NonNullable<typeof probs>) => {
-                    const n = probs?.[outcome];
-                    return typeof n === "number" && Number.isFinite(n) ? `${Math.round(n * scale)}%` : "–";
-                };
-                const pickLabel = pick === "HOME" ? t("home_win") : pick === "AWAY" ? t("away_win") : t("draw");
-                return <article key={match.id} id={id ? `match-${id}` : undefined} className={`${s.row} ${s.grid}`}>
-                    <div className={s.time}><strong>{kickoff(match)}</strong>
-                        <small>{t(isFinished ? "full_time" : displayStatus === "inprogress" ? "live" :
-                            displayStatus === "postponed" ? "postponed" : displayStatus === "canceled" ? "canceled" : displayStatus === "upcoming" ? "not_started" : "unknown")}</small>
-                    </div>
-                    <div className={s.teams}>{team(match.home_team)}{team(match.away_team)}</div>
-                    <strong className={s.score}>{regularScore ? formatScorePair(regularScore).replace("-", ":") : "–"}</strong>
-                    <div className={s.forecast}>
-                        {!pick ? <span className={s.muted}>{t("no_result_forecast")}</span> : view === "fixtures" ?
-                            <span className={s.pick}>{pickLabel} <b>{probability(pick)}</b></span> :
-                            <div className={s.odds}>{outcomes.map(([outcome, label]) => <span key={outcome} data-picked={outcome === pick}>
-                                <small>{label}</small><b>{probability(outcome)}</b>
-                            </span>)}</div>}
-                    </div>
-                    {id && <Link className={s.open} href={`/match/${id}?date=${date}${view === "fixtures" ? "&view=fixtures" : ""}${favoritesOnly ? "&favorites=1" : ""}`} prefetch={false}
-                        aria-label={`${match.home_team} vs ${match.away_team}`}><ChevronRightIcon /></Link>}
-                </article>;
-            })}
-        </section>)}
+        </div>
     </div>;
 }
