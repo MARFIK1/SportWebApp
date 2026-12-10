@@ -19,6 +19,8 @@ import OtherForecastMarkets from "./OtherForecastMarkets";
 import LeagueForm from "./LeagueForm";
 import MatchHistoryTabs, { type MatchHistoryItem } from "./MatchHistoryTabs";
 import PostMatchInsights from "./PostMatchInsights";
+import PrematchForecastHistory from "./PrematchForecastHistory";
+import { forecastRecords } from "./prematchSummary";
 import MarketSettlement from "./MarketSettlement";
 import PredictionTriangle from "./PredictionTriangle";
 import TeamRadar from "./TeamRadar";
@@ -393,53 +395,27 @@ function resolvePredictionCandidateNames(match: PredictionMatch, candidatePairs:
     return { ...match, home_team: homeTeam, away_team: awayTeam };
 }
 
-function MatchHeaderTeam({ teamId, teamName, candidatePair }: { teamId: number; teamName: string; candidatePair: WorldCupSlotCandidatePair | null }) {
+function MatchHeaderTeam({ teamId, teamName, candidatePair, score }: {
+    teamId: number; teamName: string; candidatePair: WorldCupSlotCandidatePair | null; score: number | null;
+}) {
     const label = displayTeamName(teamName, candidatePair);
+    const logo = "h-7 w-7 object-contain";
     return (
-        <div className="flex min-w-0 flex-col items-center gap-2 sm:flex-row sm:justify-center sm:gap-3">
-            <div className="flex shrink-0 items-center justify-center">
+        <div className="flex min-h-10 items-center gap-3">
+            <div className="flex w-9 shrink-0 items-center justify-center">
                 {candidatePair?.winner ? (
-                    <TeamLogo
-                        teamId={candidatePair.winner.teamId}
-                        alt={candidatePair.winner.teamName}
-                        size={96}
-                        loading="eager"
-                        className="h-10 w-10 object-contain sm:h-12 sm:w-12"
-                    />
+                    <TeamLogo teamId={candidatePair.winner.teamId} alt={candidatePair.winner.teamName} size={56} loading="eager" className={logo} />
                 ) : candidatePair ? (
-                    <div className="flex items-center justify-center -space-x-3" title={label}>
-                        <span className="flex h-9 w-9 items-center justify-center">
-                            <TeamLogo
-                                teamId={candidatePair.home.teamId}
-                                alt={candidatePair.home.teamName}
-                                size={80}
-                                loading="eager"
-                                className="h-full w-full object-contain"
-                            />
-                        </span>
-                        <span className="flex h-9 w-9 items-center justify-center">
-                            <TeamLogo
-                                teamId={candidatePair.away.teamId}
-                                alt={candidatePair.away.teamName}
-                                size={80}
-                                loading="eager"
-                                className="h-full w-full object-contain"
-                            />
-                        </span>
+                    <div className="flex items-center -space-x-2" title={label}>
+                        <TeamLogo teamId={candidatePair.home.teamId} alt={candidatePair.home.teamName} size={40} loading="eager" className="h-5 w-5 object-contain" />
+                        <TeamLogo teamId={candidatePair.away.teamId} alt={candidatePair.away.teamName} size={40} loading="eager" className="h-5 w-5 object-contain" />
                     </div>
                 ) : (
-                    <TeamLogo
-                        teamId={teamId}
-                        alt={teamName}
-                        size={96}
-                        loading="eager"
-                        className="h-10 w-10 object-contain sm:h-12 sm:w-12"
-                    />
+                    <TeamLogo teamId={teamId} alt="" size={56} loading="eager" className={logo} />
                 )}
             </div>
-            <span className="min-w-0 break-words text-center text-base font-semibold leading-tight sm:text-xl">
-                {label}
-            </span>
+            <span className="min-w-0 flex-1 break-words text-base font-semibold leading-tight sm:text-lg">{label}</span>
+            {score != null && <span className="w-9 text-right text-2xl font-bold tabular-nums">{score}</span>}
         </div>
     );
 }
@@ -580,7 +556,7 @@ export default async function Match({ params, searchParams }: PageProps) {
     const sourceAnalysisKey = `${sourceMatch.home_team.toLowerCase().replace(/\s+/g, "_")}_vs_${sourceMatch.away_team.toLowerCase().replace(/\s+/g, "_")}`;
     const rawAnalysis = analysisReport?.matches?.[analysisKey] ?? analysisReport?.matches?.[sourceAnalysisKey] ?? null;
     const { displayStatus, displayHomeScore, displayAwayScore, normalTimeScore, extraTimeScore, penaltyScore, wentToExtraTime, decidedByPenalties, actualResult, isFinished } = resolveMatchDisplayState(match, predMatch);
-    const finishedStatusLabel = penaltyScore ? t("penalties") : wentToExtraTime ? "AET" : t("full_time");
+    const finishedStatusLabel = penaltyScore ? t("penalties") : wentToExtraTime ? "AET" : t("matchday_full_time");
     const penaltyWinnerName = decidedByPenalties && actualResult
         ? (actualResult === "HOME" ? match.home_team : actualResult === "AWAY" ? match.away_team : null)
         : null;
@@ -663,148 +639,116 @@ export default async function Match({ params, searchParams }: PageProps) {
     const dayLabel = hasKickoff ? new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", year: "numeric", timeZone: "Europe/Warsaw" }).format(kickoff) : match.date.slice(0, 10);
     const score90 = !isFinished ? null : normalTimeScore ?? (!wentToExtraTime && !decidedByPenalties && displayHomeScore != null && displayAwayScore != null
         ? { home: displayHomeScore, away: displayAwayScore } : null);
+    const showScore = isFinished || (isInProgress && displayHomeScore != null && displayAwayScore != null);
+    const statusText = isFinished ? finishedStatusLabel : isInProgress ? t("live") :
+        t(displayStatus === "postponed" || displayStatus === "canceled" ? displayStatus : displayStatus === "upcoming" ? "not_started" : "match_status_unknown");
+    const scoreNotes = [
+        wentToExtraTime && normalTimeScore ? `90': ${normalTimeScore.home}-${normalTimeScore.away}` : null,
+        wentToExtraTime && extraTimeScore && (extraTimeScore.home !== 0 || extraTimeScore.away !== 0) ? `ET: ${extraTimeScore.home}-${extraTimeScore.away}` : null,
+        penaltyScore ? `${t("penalties")} ${penaltyScore.home}-${penaltyScore.away}` : null,
+        penaltyWinnerName ? `${penaltyWinnerName} ${t("won_on_penalties")}` : null,
+        isFinished && match.home_score_ht != null && match.away_score_ht != null ? `${t("half_time")}: ${match.home_score_ht}-${match.away_score_ht}` : null,
+    ].filter(Boolean);
+    const forecastHistory = forecastRecords(predMatch?.prematch_forecasts);
     const content = (
         <>
-            <div className="mb-3 flex flex-wrap items-center gap-2 text-sm text-gray-600 dark:text-gray-400">
-                <Link href={`/?${backParams}#match-${eventId}`} prefetch={false} className="hover:underline">{t("matchday_schedule")}</Link>
-                <span>/</span>
+            <nav aria-label={t("matchday_schedule")} className="mb-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-gray-600 dark:text-gray-400">
+                <Link href={`/?${backParams}#match-${eventId}`} prefetch={false} className="font-semibold text-emerald-700 hover:underline dark:text-emerald-400">
+                    <span aria-hidden="true">← </span>{t("matchday_schedule")}
+                </Link>
+                <span aria-hidden="true">/</span>
                 <Link href={`/league/${competition.slug}`} prefetch={false} className="hover:underline">{competition.name}</Link>
-                {match.round > 0 && (
-                    <>
-                        <span>/</span>
-                        <span className="text-gray-700 dark:text-gray-300">{t("round_label")} {match.round}</span>
-                    </>
+                {match.round > 0 && <>
+                    <span aria-hidden="true">/</span>
+                    <span>{t("round_label")} {match.round}</span>
+                </>}
+            </nav>
+
+            <header className="overflow-hidden rounded-md border border-gray-200 bg-white dark:border-gray-700/80 dark:bg-gray-900/60">
+                <h1 className="sr-only">{displayHomeTeam} vs {displayAwayTeam}</h1>
+                <div className="flex items-baseline justify-between gap-3 border-b border-gray-200 bg-gray-50 px-3 py-2 text-xs text-gray-600 dark:border-gray-700/80 dark:bg-white/[.04] dark:text-gray-400">
+                    <span>{dayLabel}{kickoffLabel && <> · {kickoffLabel}</>}</span>
+                </div>
+                <div className="grid grid-cols-[72px_minmax(0,1fr)] items-center gap-3 px-3 py-2.5 sm:grid-cols-[88px_minmax(0,1fr)]">
+                    <div className="flex flex-col leading-tight">
+                        <span className={`text-xs font-semibold ${isInProgress ? "text-rose-600 dark:text-rose-300" : isFinished ? "" : "text-gray-600 dark:text-gray-400"}`}>{statusText}</span>
+                    </div>
+                    <div>
+                        <MatchHeaderTeam teamId={match.home_team_id} teamName={match.home_team} candidatePair={homeCandidatePair} score={showScore ? displayHomeScore ?? null : null} />
+                        <MatchHeaderTeam teamId={match.away_team_id} teamName={match.away_team} candidatePair={awayCandidatePair} score={showScore ? displayAwayScore ?? null : null} />
+                    </div>
+                </div>
+                {scoreNotes.length > 0 && <p className="border-t border-gray-200 px-3 py-1.5 text-xs text-gray-600 dark:border-gray-700/80 dark:text-gray-400">{scoreNotes.join(" · ")}</p>}
+            </header>
+            <MatchForecastSummary match={predMatch} status={displayStatus} score90={score90} locale={locale}>
+                {displayPredMatch && <>
+                    {isFinished && <MarketSettlement />}
+                    <OtherForecastMarkets part="rows" />
+                </>}
+            </MatchForecastSummary>
+            <div className="mt-4">
+                {forecastHistory.length > 1 && <MatchDisclosure label={t("forecast_history")}>
+                    <PrematchForecastHistory history={predMatch?.prematch_forecasts} />
+                </MatchDisclosure>}
+                {displayPredMatch && <>
+                    <OtherForecastMarkets part="variants" />
+                    <MatchPredictions>
+                        <PredictionTriangle homeTeam={displayHomeTeam} awayTeam={displayAwayTeam} actualResult={isFinished ? actualResult : null} />
+                    </MatchPredictions>
+                </>}
+                <LeagueForm history={formMatches} fixture={match} t={t} />
+                {matchEventSnapshot && <MatchTimeline snapshot={matchEventSnapshot} homeTeam={displayHomeTeam} awayTeam={displayAwayTeam} />}
+                {matchLineupSnapshot && (matchLineupSnapshot.home.starters.length + matchLineupSnapshot.away.starters.length +
+                    matchLineupSnapshot.home.substitutes.length + matchLineupSnapshot.away.substitutes.length > 0) && (
+                    <MatchDisclosure label={t("match_lineups")}>
+                        <MatchLineups snapshot={matchLineupSnapshot} homeTeam={displayHomeTeam} awayTeam={displayAwayTeam}
+                            homeTeamId={match.home_team_id} awayTeamId={match.away_team_id} />
+                    </MatchDisclosure>
+                )}
+                {leagueStandings.length > 0 && <MatchDisclosure label={t("league_table")}>
+                    <CompactLeagueTable standings={leagueStandings} homeTeamId={match.home_team_id} awayTeamId={match.away_team_id}
+                        leagueSlug={competition.slug} season={match.season || date || match.date}
+                        playoffMatches={leaguePlayoffMatches} regularTeamIds={leagueTableContext?.regularTeamIds}
+                        currentMatchId={match.event_id} t={t} />
+                </MatchDisclosure>}
+                {analysis && <>
+                    <PreMatchAnalysis analysis={analysis} />
+                    <TeamRadar analysis={analysis} homeTeam={displayHomeTeam} awayTeam={displayAwayTeam} />
+                </>}
+                {matchStats.length > 0 && <MatchDisclosure label={t("match_statistics")}>
+                    <MatchStatistics stats={matchStats} />
+                    {actualResult && displayHomeScore != null && displayAwayScore != null && (
+                        <PostMatchInsights homeTeam={displayHomeTeam} awayTeam={displayAwayTeam}
+                            homeScore={displayHomeScore} awayScore={displayAwayScore} actualResult={actualResult}
+                            stats={matchStats} xgHome={displayXgHome ?? null} xgAway={displayXgAway ?? null} />
+                    )}
+                </MatchDisclosure>}
+                {(h2h.length > 0 || homeRecent.length > 0 || awayRecent.length > 0) && <MatchDisclosure label={t("match_center_history")}>
+                    <MatchHistoryTabs homeTeam={displayHomeTeam} awayTeam={displayAwayTeam}
+                        homeTeamId={match.home_team_id} awayTeamId={match.away_team_id}
+                        h2h={h2h.map(toHistoryItem)} homeRecent={homeRecent.map(toHistoryItem)} awayRecent={awayRecent.map(toHistoryItem)}
+                        h2hStats={h2hStats} />
+                </MatchDisclosure>}
+
+                {isWorldCupMatch && worldCupFormat && (
+                    <div className="mt-6">
+                        <TournamentContext
+                            matches={sameSeasonMatches}
+                            slotByEventId={knockoutSlotByEventId}
+                            format={worldCupFormat}
+                            currentMatch={match}
+                            competitionSlug={contextCompetition.slug}
+                            predictionMatches={predictionMatches}
+                            t={t}
+                        />
+                    </div>
                 )}
             </div>
-
-            <header className="border-y border-gray-200 py-4 dark:border-gray-700">
-                    <h1 className="sr-only">{displayHomeTeam} vs {displayAwayTeam}</h1>
-                    <div className="mb-3 text-center text-sm text-gray-600 dark:text-gray-400">
-                        {dayLabel}{kickoffLabel && <> · {kickoffLabel}</>}
-                    </div>
-
-                    <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 sm:gap-8">
-                        <MatchHeaderTeam teamId={match.home_team_id} teamName={match.home_team} candidatePair={homeCandidatePair} />
-
-                        <div className="flex min-w-[74px] flex-col items-center gap-2 sm:min-w-[120px]">
-                            {isFinished ? (
-                                <>
-                                    <span className="text-3xl font-bold sm:text-5xl">
-                                        {displayHomeScore} - {displayAwayScore}
-                                    </span>
-                                    <span className="rounded-full bg-emerald-600 px-2.5 py-1 text-[11px] font-bold text-white sm:px-3 sm:text-xs">
-                                        {finishedStatusLabel}
-                                    </span>
-                                    {wentToExtraTime && normalTimeScore && (
-                                        <span className="text-xs font-semibold text-gray-500 dark:text-gray-400">
-                                            90&apos;: {normalTimeScore.home} - {normalTimeScore.away}
-                                        </span>
-                                    )}
-                                    {wentToExtraTime && extraTimeScore && (extraTimeScore.home !== 0 || extraTimeScore.away !== 0) && (
-                                        <span className="text-xs font-semibold text-gray-500 dark:text-gray-400">
-                                            ET: {extraTimeScore.home} - {extraTimeScore.away}
-                                        </span>
-                                    )}
-                                    {penaltyScore && (
-                                        <span className="text-xs font-semibold text-gray-500 dark:text-gray-400">
-                                            {t("penalties")} {penaltyScore.home} - {penaltyScore.away}
-                                        </span>
-                                    )}
-                                    {penaltyWinnerName && (
-                                        <span className="mt-0.5 max-w-[180px] rounded-full border border-amber-400/40 bg-amber-400/10 px-2.5 py-1 text-center text-[11px] font-bold leading-tight text-amber-600 dark:text-amber-300">
-                                            {penaltyWinnerName} {t("won_on_penalties")}
-                                        </span>
-                                    )}
-                                    {match.home_score_ht != null && match.away_score_ht != null && (
-                                        <span className="text-xs text-gray-400 dark:text-gray-500">
-                                            {t("half_time")}: {match.home_score_ht} - {match.away_score_ht}
-                                        </span>
-                                    )}
-                                </>
-                            ) : isInProgress ? (
-                                <>
-                                    <span className="text-3xl font-bold tabular-nums sm:text-5xl">
-                                        {displayHomeScore != null && displayAwayScore != null
-                                            ? `${displayHomeScore} - ${displayAwayScore}`
-                                            : "vs"}
-                                    </span>
-                                    <span className="rounded-full border border-rose-400/40 bg-rose-400/10 px-2.5 py-1 text-[11px] font-bold uppercase text-rose-500 dark:text-rose-300 sm:px-3 sm:text-xs">
-                                        {t("live")}
-                                    </span>
-                                </>
-                            ) : (
-                                <>
-                                    <span className="text-2xl font-semibold text-emerald-400 sm:text-3xl">vs</span>
-                                    <span className="text-center text-xs text-gray-500 dark:text-gray-400 sm:text-sm">
-                                        {t(displayStatus === "postponed" || displayStatus === "canceled" ? displayStatus : displayStatus === "upcoming" ? "not_started" : displayStatus === "finished" ? "full_time" : "match_status_unknown")}
-                                    </span>
-                                </>
-                            )}
-                        </div>
-
-                        <MatchHeaderTeam teamId={match.away_team_id} teamName={match.away_team} candidatePair={awayCandidatePair} />
-                    </div>
-            </header>
-            <MatchForecastSummary match={predMatch} status={displayStatus} score90={score90} locale={locale} />
-            <LeagueForm history={formMatches} fixture={match} t={t} />
-            {displayPredMatch && <>
-                <OtherForecastMarkets />
-                <MatchPredictions>
-                    <PredictionTriangle homeTeam={displayHomeTeam} awayTeam={displayAwayTeam} actualResult={isFinished ? actualResult : null} />
-                </MatchPredictions>
-                {isFinished && <MarketSettlement />}
-            </>}
-            {matchEventSnapshot && <MatchTimeline snapshot={matchEventSnapshot} homeTeam={displayHomeTeam} awayTeam={displayAwayTeam} />}
-            {matchLineupSnapshot && (matchLineupSnapshot.home.starters.length + matchLineupSnapshot.away.starters.length +
-                matchLineupSnapshot.home.substitutes.length + matchLineupSnapshot.away.substitutes.length > 0) && (
-                <MatchDisclosure label={t("match_lineups")}>
-                    <MatchLineups snapshot={matchLineupSnapshot} homeTeam={displayHomeTeam} awayTeam={displayAwayTeam}
-                        homeTeamId={match.home_team_id} awayTeamId={match.away_team_id} />
-                </MatchDisclosure>
-            )}
-            {leagueStandings.length > 0 && <MatchDisclosure label={t("league_table")}>
-                <CompactLeagueTable standings={leagueStandings} homeTeamId={match.home_team_id} awayTeamId={match.away_team_id}
-                    leagueSlug={competition.slug} season={match.season || date || match.date}
-                    playoffMatches={leaguePlayoffMatches} regularTeamIds={leagueTableContext?.regularTeamIds}
-                    currentMatchId={match.event_id} t={t} />
-            </MatchDisclosure>}
-            {analysis && <>
-                <PreMatchAnalysis analysis={analysis} />
-                <TeamRadar analysis={analysis} homeTeam={displayHomeTeam} awayTeam={displayAwayTeam} />
-            </>}
-            {matchStats.length > 0 && <MatchDisclosure label={t("match_statistics")}>
-                <MatchStatistics stats={matchStats} />
-                {actualResult && displayHomeScore != null && displayAwayScore != null && (
-                    <PostMatchInsights homeTeam={displayHomeTeam} awayTeam={displayAwayTeam}
-                        homeScore={displayHomeScore} awayScore={displayAwayScore} actualResult={actualResult}
-                        stats={matchStats} xgHome={displayXgHome ?? null} xgAway={displayXgAway ?? null} />
-                )}
-            </MatchDisclosure>}
-            {(h2h.length > 0 || homeRecent.length > 0 || awayRecent.length > 0) && <MatchDisclosure label={t("match_center_history")}>
-                <MatchHistoryTabs homeTeam={displayHomeTeam} awayTeam={displayAwayTeam}
-                    homeTeamId={match.home_team_id} awayTeamId={match.away_team_id}
-                    h2h={h2h.map(toHistoryItem)} homeRecent={homeRecent.map(toHistoryItem)} awayRecent={awayRecent.map(toHistoryItem)}
-                    h2hStats={h2hStats} />
-            </MatchDisclosure>}
-
-            {isWorldCupMatch && worldCupFormat && (
-                <div className="mt-6">
-                    <TournamentContext
-                        matches={sameSeasonMatches}
-                        slotByEventId={knockoutSlotByEventId}
-                        format={worldCupFormat}
-                        currentMatch={match}
-                        competitionSlug={contextCompetition.slug}
-                        predictionMatches={predictionMatches}
-                        t={t}
-                    />
-                </div>
-            )}
         </>
     );
 
     return (
-        <div className="mx-auto flex w-full max-w-[1224px] flex-col px-3 py-5 text-gray-900 dark:text-white sm:px-6 sm:py-8">
+        <div className="mx-auto flex w-full max-w-[960px] flex-col px-3 py-5 text-gray-900 dark:text-white sm:px-6 sm:py-8">
             {displayPredMatch ? (
                 <MatchPredictionVariantProvider key={displayPredMatch.id} match={displayPredMatch} matchFinished={isFinished}>
                     {content}

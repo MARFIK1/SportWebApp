@@ -57,10 +57,9 @@ function forecastDetails(models: Record<string, ModelPrediction>, extra = false,
             ...(extra ? { over_2_5: market("UNDER", { UNDER: .76, OVER: .24 }), total_corners: market(0) } : {}) },
     };
     const match = { status: "finished", actual_score: "1-1", prediction_variants: { without_odds: variant }, prematch_forecasts: prematch ?? undefined } as PredictionMatch;
-    return renderToStaticMarkup(createElement(MatchPredictionVariantProvider, {
-        match, matchFinished: true, children: createElement(Fragment, null, createElement(OtherForecastMarkets),
-            createElement(MatchPredictions, {}), createElement(MarketSettlement)),
-    }));
+    return renderToStaticMarkup(createElement(MatchPredictionVariantProvider, { match, matchFinished: true },
+        createElement(Fragment, null, createElement(OtherForecastMarkets),
+            createElement(MatchPredictions, {}), createElement(MarketSettlement))));
 }
 describe("optional match details", () => {
     it("shows nothing for one real pick, including when a consensus or abstention is also present", () => {
@@ -70,6 +69,11 @@ describe("optional match details", () => {
         const html = forecastDetails({ Forest: model, MLP: model }, true);
         for (const text of ["compare_result_models", "Forest", "MLP", "more_markets", "76%", "total_corner_count", ">0<", "market_settlement"]) expect(html).toContain(text);
         for (const text of ["forecast_btts", "unavailable", "confidence", "agreement"]) expect(html).not.toContain(text);
+    });
+    it("does not repeat a settled market in the other markets list", () => {
+        const html = forecastDetails({ Forest: model, MLP: model }, true);
+        expect(html.match(/76%/g)).toHaveLength(1);
+        expect(html).toContain("total_corner_count");
     });
     it("shows report-only markets without verdicts, even when 1X2 has a pre-match record", () => {
         const late = { ...confirmed, recorded_at: confirmed.kickoff_at! };

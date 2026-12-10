@@ -17,6 +17,12 @@ const record: PrematchForecast = {
 const match = { predictions: {}, prematch_forecasts: { before_lineups: record } } as PredictionMatch;
 
 describe("match forecast summary", () => {
+    it("shows the upcoming 1X2 chances once, without settlement rows", () => {
+        const html = renderToStaticMarkup(MatchForecastSummary({ match, status: "upcoming", score90: null, locale: "pl" }));
+        expect(html.match(/>49%</g)).toHaveLength(1);
+        expect(html).not.toContain("<table");
+    });
+
     it("renders a single archived forecast with its generation time, not the write time", () => {
         const html = renderToStaticMarkup(MatchForecastSummary({ match, status: "upcoming", score90: null, locale: "pl" }));
         for (const text of ["49%", "28%", "23%", "64%", "2,8", "Przed składami", record.generated_at]) expect(html).toContain(text);
@@ -29,7 +35,9 @@ describe("match forecast summary", () => {
             markets: { ...record.markets, total_goals: null, btts: { prediction: "NO", probabilities_pct: { YES: 0 } } } };
         const both = { ...match, prematch_forecasts: { confirmed_lineups: confirmed, before_lineups: record } };
         const html = renderToStaticMarkup(MatchForecastSummary({ match: both, status: "finished", score90: { home: 1, away: 1 }, locale: "pl" }));
-        for (const text of ["Po ogłoszeniu składów", "Zapisano", "Porównaj prognozy", "Remis", "0%", "Wynik po 90 minutach"]) expect(html).toContain(text);
+        for (const text of ["Po ogłoszeniu składów", "Zapisano", "Remis", "NIE", "100%", "Wynik po 90 minutach", "Rzeczywisty wynik"]) expect(html).toContain(text);
+        expect(html.match(/data-actual="true"/g)).toHaveLength(1);
+        expect(html).not.toContain("Porównaj prognozy");
         expect(html).not.toContain("2,8");
     });
 
@@ -51,9 +59,9 @@ describe("match forecast summary", () => {
         }));
         const rows = [...html.matchAll(/<tr>(.*?)<\/tr>/g)].map(([, row]) => row.replace(/<[^>]+>/g, "|").replace(/\|+/g, "|"));
         expect(rows).toEqual([
-            "|Rynek|Typ modelu|Wynik po 90 minutach|Ocena|",
+            "|Rynek|Typ modelu|90&#x27;|Wynik po 90 minutach|Ocena|",
             "|1X2|Wygrana gosp.|Remis|Nietrafiony|",
-            "|Obie drużyny strzelą|TAK|TAK|Trafiony|",
+            "|Obie drużyny strzelą|TAK| · 64%|TAK|Trafiony|",
             "|Łączna liczba goli|2,4|2|",
         ]);
         expect(html).toContain("Rozliczenie prognozy");
@@ -61,7 +69,8 @@ describe("match forecast summary", () => {
 
     it("marks a finished match without a forecast as having no forecast, not as a miss", () => {
         const html = renderToStaticMarkup(MatchForecastSummary({ match: null, status: "finished", score90: { home: 0, away: 1 }, locale: "pl" }));
-        expect(html.match(/Brak prognozy/g)).toHaveLength(2);
+        expect(html).toContain("Brak prognozy dla tego meczu");
+        expect(html).not.toContain("<table");
         expect(html).not.toContain("Nietrafiony");
         expect(html).not.toContain("Trafiony");
     });
@@ -76,11 +85,18 @@ describe("match forecast summary", () => {
         const note = "Prognoza z raportu, brak potwierdzenia zapisu przed meczem";
         expect(rows.slice(1)).toEqual([
             `|1X2|Wygrana gosp.|Wygrana gosp.|${note}|`,
-            `|Obie drużyny strzelą|TAK|NIE|${note}|`,
+            `|Obie drużyny strzelą|TAK| · 55%|NIE|${note}|`,
             `|Łączna liczba goli|3,18|3|${note}|`,
         ]);
         expect(html).toContain("Nie zapisano prognozy przed rozpoczęciem meczu.");
         for (const text of ["Trafiony", "Nietrafiony"]) expect(html).not.toContain(text);
+    });
+
+    it("marks the 90-minute outcome in the 1X2 cells, not the penalty winner", () => {
+        const html = renderToStaticMarkup(MatchForecastSummary({ match, status: "finished", score90: { home: 1, away: 1 }, locale: "pl" }));
+        expect(html).toMatch(/data-actual="true"[^>]*><dt[^>]*>X</);
+        expect(html.match(/data-actual="true"/g)).toHaveLength(1);
+        expect(html).toMatch(/1X2.*?Wygrana gosp\..*?Remis.*?Nietrafiony/);
     });
 
     it("does not settle an upcoming match", () => {

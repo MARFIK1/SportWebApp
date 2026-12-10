@@ -7,7 +7,6 @@ import {
     type MarketSettlementKey,
 } from "@/app/util/predictions/marketSettlement";
 import { useMatchPredictionVariant } from "./MatchPredictionVariantProvider";
-import MatchDisclosure from "./MatchDisclosure";
 
 function marketLabel(key: MarketSettlementKey, t: (key: string) => string): string {
     if (key === "result") return "1X2";
@@ -54,14 +53,6 @@ function actualLabel(
     return String(settlement.actualValue) + " " + t("cards_count");
 }
 
-function MobileLabel({ children }: { children: React.ReactNode }) {
-    return (
-        <span className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-500 sm:hidden">
-            {children}
-        </span>
-    );
-}
-
 export default function MarketSettlement() {
     const { t } = useLanguage();
     const { match, bundle, activeVariant } = useMatchPredictionVariant();
@@ -73,64 +64,28 @@ export default function MarketSettlement() {
     }).filter(row => row.key !== "result" && row.key !== "btts" && row.status !== "unavailable");
     if (!settlements.length) return null;
 
-    return (
-        <MatchDisclosure label={t("market_settlement")}>
-            <div className="flex flex-wrap items-end justify-between gap-3 border-b border-gray-200 px-4 py-4 dark:border-white/10 sm:px-6">
-                <div>
-                    <p className="text-[11px] font-bold uppercase tracking-[0.22em] text-emerald-400">{t("post_match_review")}</p>
-                    <h3 className="mt-1 text-lg font-black text-gray-900 dark:text-white sm:text-xl">{t("market_settlement")}</h3>
-                    <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">{t("market_settlement_report_hint")}</p>
-                </div>
-                <span className="rounded-full border border-gray-200 px-3 py-1 text-xs font-bold text-gray-500 dark:border-white/10 dark:text-gray-400">
-                    {activeVariant === "with_odds" ? t("with_odds") : t("without_odds")}
-                </span>
-            </div>
-
-            <div className="hidden grid-cols-[1.1fr_1.2fr_0.7fr_1.2fr_auto] gap-4 border-b border-gray-200 px-4 py-3 text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:border-white/10 dark:text-gray-500 sm:grid sm:px-6">
-                <span>{t("market")}</span>
-                <span>{t("predicted")}</span>
-                <span>{t("probability")}</span>
-                <span>{t("actual_value")}</span>
-                <span className="text-right">{t("verdict")}</span>
-            </div>
-
-            <div className="divide-y divide-gray-200 dark:divide-white/10">
-                {settlements.map((settlement) => (
-                    <div
-                        key={settlement.key}
-                        className="grid grid-cols-2 items-center gap-x-4 gap-y-3 px-4 py-4 sm:grid-cols-[1.1fr_1.2fr_0.7fr_1.2fr_auto] sm:px-6"
-                    >
-                        <div>
-                            <MobileLabel>{t("market")}</MobileLabel>
-                            <span className="text-sm font-black text-gray-900 dark:text-white">
-                                {marketLabel(settlement.key, t)}
-                            </span>
-                        </div>
-                        <div>
-                            <MobileLabel>{t("predicted")}</MobileLabel>
-                            <span className="text-sm font-semibold text-gray-700 dark:text-gray-200">
-                                {outcomeLabel(settlement.prediction, match.home_team, match.away_team, t)}
-                            </span>
-                        </div>
-                        <div>
-                            <MobileLabel>{t("probability")}</MobileLabel>
-                            <span className="font-mono text-sm font-bold tabular-nums text-gray-700 dark:text-gray-200">
-                                {settlement.probability == null ? "-" : settlement.probability.toFixed(0) + "%"}
-                            </span>
-                        </div>
-                        <div>
-                            <MobileLabel>{t("actual_value")}</MobileLabel>
-                            <span className="text-sm font-semibold text-gray-700 dark:text-gray-200">
-                                {actualLabel(settlement, match.home_team, match.away_team, t)}
-                            </span>
-                        </div>
-                        <div className="sm:text-right">
-                            <MobileLabel>{t("verdict")}</MobileLabel>
-                            <span className="text-xs font-semibold text-gray-500 dark:text-gray-400">{t("report_forecast_unconfirmed")}</span>
-                        </div>
-                    </div>
-                ))}
-            </div>
-        </MatchDisclosure>
-    );
+    const cell = "py-1.5 pr-3";
+    return <section className="mt-3 border-t border-gray-200 pt-2 dark:border-gray-700/80">
+        <h3 className="text-xs font-semibold text-gray-600 dark:text-gray-400">
+            {t("market_settlement")} · {t(activeVariant === "with_odds" ? "with_odds" : "without_odds")}
+        </h3>
+        <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">{t("market_settlement_report_hint")}</p>
+        <table className="mt-1 w-full text-left text-sm">
+            <thead className="text-xs text-gray-600 dark:text-gray-400">
+                <tr><th className={`${cell} font-medium`}>{t("market")}</th><th className={`${cell} font-medium`}>{t("predicted")}</th>
+                    <th className={`${cell} font-medium`}>{t("actual_value")}</th><th className="py-1.5 font-medium">{t("verdict")}</th></tr>
+            </thead>
+            <tbody className="divide-y divide-gray-200 dark:divide-gray-700/80">
+                {settlements.map(settlement => <tr key={settlement.key}>
+                    <th scope="row" className={`${cell} font-medium`}>{marketLabel(settlement.key, t)}</th>
+                    <td className={`${cell} tabular-nums`}>
+                        {outcomeLabel(settlement.prediction, match.home_team, match.away_team, t)}
+                        {settlement.probability != null && <span className="text-gray-600 dark:text-gray-400"> · {settlement.probability.toFixed(0)}%</span>}
+                    </td>
+                    <td className={`${cell} tabular-nums`}>{actualLabel(settlement, match.home_team, match.away_team, t)}</td>
+                    <td className="py-1.5 text-xs text-gray-600 dark:text-gray-400">{t("report_forecast_unconfirmed")}</td>
+                </tr>)}
+            </tbody>
+        </table>
+    </section>;
 }
