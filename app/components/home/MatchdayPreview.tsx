@@ -12,6 +12,8 @@ import { resolvePredictionMatchResult } from "@/app/util/predictions/matchResult
 import type { PredictionMatch } from "@/types/predictions";
 import MatchdayForecast from "./MatchdayForecast";
 import MatchPeek from "./MatchPeek";
+import { latestRecordMarkets } from "@/app/match/[id]/prematchSummary";
+import { matchdayResult } from "./matchdayResult";
 import { visibleMatchdayGroups, type MatchdaySection } from "./matchdayGroups";
 import s from "./MatchdayPreview.module.css";
 
@@ -121,7 +123,7 @@ export default function MatchdayPreview({ view, favoritesOnly, date, dates, hasR
                 {team(match.away_team, regularScore?.away ?? null)}
             </div>
             <div className={s.forecast}>
-                <MatchdayForecast consensus={match.predictions.consensus} view={view} t={t} />
+                <MatchdayForecast consensus={match.predictions.consensus} recorded={latestRecordMarkets(match)?.result ?? null} view={view} t={t} />
             </div>
             <button type="button" className={s.peekButton} aria-controls="match-peek" aria-pressed={selected}
                 aria-label={`${t("matchday_peek_show")}: ${match.home_team} vs ${match.away_team}`} title={t("matchday_peek_show")}
@@ -166,7 +168,7 @@ export default function MatchdayPreview({ view, favoritesOnly, date, dates, hasR
             </div>
             {hasReport && <p className={s.summary}>
                 <span>{t("matchday_matches")} <b>{shownMatches.length}</b></span>
-                <span>{t("matchday_with_picks")} <b>{shownMatches.filter(m => m.predictions.consensus?.prediction).length}</b></span>
+                <span>{t("matchday_with_picks")} <b>{shownMatches.filter(m => matchdayResult(m)).length}</b></span>
             </p>}
             <nav className={s.filters} aria-label={t("filter_all_matches")}>
                 <Link href={href(date, view, false)} scroll={false} aria-current={!favoritesOnly ? "page" : undefined}>{t("filter_all_matches")}</Link>

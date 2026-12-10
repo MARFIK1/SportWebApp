@@ -132,6 +132,8 @@
 .odds small { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .pick { justify-content: center; gap: 8px; font-size: 13px; font-weight: 600; }
 .pick b { color: var(--accent); font-size: 14px; }
+.source { display: block; margin-top: 1px; color: var(--muted); font-size: 11px; font-weight: 600; line-height: 12px; text-align: center; }
+.pick .source { margin: 0 0 0 4px; }
 .noForecast { display: block; color: var(--muted); font-size: 12px; font-weight: 600; text-align: center; }
 .open { grid-column: 5; color: var(--muted); }
 .open::before { content: ""; position: absolute; inset: 0; z-index: 1; }
@@ -171,6 +173,7 @@
 .peekHeader h2 span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .peekHeader h2 b { font-size: 17px; font-weight: 800; text-align: right; }
 .peekSource { margin: 0; padding: 8px 14px 0; color: var(--muted); font-size: 12px; }
+.peekReport { margin: 8px 14px 0; padding: 6px 10px; border-left: 3px solid var(--rule); color: var(--muted); font-size: 12px; }
 .peekStats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0; padding: 12px 14px; }
 .peekStats div { padding: 10px 12px; border: 1px solid var(--rule); border-radius: 6px; }
 .peekStats dt { color: var(--muted); font-size: 12px; font-weight: 650; }
@@ -208,4 +211,5 @@
     .odds small { position: static; width: auto; height: auto; overflow: visible; clip-path: none; font-size: 11px; font-weight: 700; }
     .odds b { font-size: 13px; }
     .pick, .noForecast { justify-content: flex-start; text-align: left; }
+    .source { display: none; }
 }

@@ -1,8 +1,11 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import MatchdayForecast from "@/app/components/home/MatchdayForecast";
+import MatchPeek from "@/app/components/home/MatchPeek";
+import { matchdayResult } from "@/app/components/home/matchdayResult";
+import { latestRecordMarkets } from "@/app/match/[id]/prematchSummary";
 import { splitFavoriteMatches, visibleMatchdayGroups, type MatchdaySection } from "@/app/components/home/matchdayGroups";
 import { getTranslations } from "@/app/util/i18n/translations";
-import type { ConsensusPrediction, PredictionMatch } from "@/types/predictions";
+import type { ConsensusPrediction, PredictionMatch, PrematchForecast } from "@/types/predictions";
 
 jest.mock("@/app/components/home/MatchdayPreview.module.css", () => ({}));
 
@@ -63,5 +66,63 @@ describe("matchday forecast cell", () => {
                 expect(html).not.toContain("%");
             }
         }
+    });
+});
+
+describe("matchday 1X2 source", () => {
+    const report: ConsensusPrediction = { prediction: "AWAY", avg_probabilities: { HOME: .2, DRAW: .25, AWAY: .55 } } as ConsensusPrediction;
+    const before = (markets: Partial<PrematchForecast["markets"]>): PredictionMatch => ({
+        id: "9", home_team: "Tottenham", away_team: "Fulham", predictions: { consensus: report },
+        prematch_forecasts: { before_lineups: {
+            variant: "without_odds", recorded_at: "2026-12-02T22:32:00Z", kickoff_at: "2026-12-03T20:00:00Z",
+            markets: { result: null, btts: null, total_goals: null, ...markets },
+        } },
+    }) as unknown as PredictionMatch;
+    const row = (match: PredictionMatch, view: "analysis" | "fixtures" = "analysis") => renderToStaticMarkup(MatchdayForecast({
+        consensus: match.predictions.consensus, recorded: latestRecordMarkets(match)?.result ?? null, view, t,
+    }));
+
+    it("shows the recorded pick and chances when the later report differs", () => {
+        const match = before({ result: { prediction: "HOME", probabilities_pct: { HOME: 62, DRAW: 20, AWAY: 18 } } });
+        const html = row(match);
+        expect(text(html)).toBe("1 62% X 20% 2 18%");
+        expect(html).toMatch(/data-picked="true"><small>1</);
+        expect(html).not.toContain("55%");
+        expect(html).not.toContain(t("matchday_from_report"));
+        expect(text(row(match, "fixtures"))).toBe(`${t("home_win")} 62%`);
+    });
+
+    it("keeps report chances but labels them when no 1X2 record exists, even with a recorded BTTS", () => {
+        for (const match of [before({}), before({ btts: { prediction: "YES", probabilities_pct: { YES: 60 } } })]) {
+            expect(text(row(match))).toBe(`1 20% X 25% 2 55% ${t("matchday_from_report")}`);
+        }
+        const plain = { ...before({}), prematch_forecasts: undefined } as PredictionMatch;
+        expect(text(row(plain))).toContain(t("matchday_from_report"));
+        expect(text(renderToStaticMarkup(MatchPeek({ match: plain, kickoff: "21:00", statusLabel: null, href: null, locale: "pl-PL", t }))))
+            .toContain(t("matchday_report_unconfirmed"));
+    });
+});
+
+describe("matchday 1X2 count", () => {
+    const recorded = { prediction: "DRAW", probabilities_pct: { HOME: 30, DRAW: 40, AWAY: 30 } };
+    const match = (consensus: ConsensusPrediction | null, result: typeof recorded | null) => ({
+        id: "7", home_team: "A", away_team: "B", predictions: { consensus },
+        prematch_forecasts: { before_lineups: {
+            variant: "without_odds", recorded_at: "2026-12-02T22:32:00Z", kickoff_at: "2026-12-03T20:00:00Z",
+            markets: { result, btts: null, total_goals: null },
+        } },
+    }) as unknown as PredictionMatch;
+
+    it("counts a valid 1X2 record even when the report has no consensus pick, as the row shows it", () => {
+        const recordOnly = match(null, recorded);
+        expect(matchdayResult(recordOnly)).toEqual({ pick: "DRAW", probabilities: recorded.probabilities_pct, fromRecord: true });
+        const html = renderToStaticMarkup(MatchdayForecast({
+            consensus: recordOnly.predictions.consensus, recorded: latestRecordMarkets(recordOnly)?.result ?? null, view: "analysis", t,
+        }));
+        expect(text(html)).toBe("1 30% X 40% 2 30%");
+        expect(matchdayResult(match(null, null))).toBeNull();
+        const reportOnly = match({ prediction: "HOME", avg_probabilities: { HOME: .5, DRAW: .3, AWAY: .2 } } as ConsensusPrediction, null);
+        expect(matchdayResult(reportOnly)?.fromRecord).toBe(false);
+        expect([recordOnly, match(null, null), reportOnly].filter(m => matchdayResult(m))).toHaveLength(2);
     });
 });

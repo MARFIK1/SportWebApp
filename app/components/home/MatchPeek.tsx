@@ -4,6 +4,7 @@ import { forecastRecords, reportMarkets, unconfirmedReportMarkets } from "@/app/
 import { settlePrematchForecast, type SourcedSettlement } from "@/app/util/predictions/marketSettlement";
 import { resolvePredictionMatchResult, scoreAfter90 } from "@/app/util/predictions/matchResult";
 import type { PredictionMatch, PrematchForecast } from "@/types/predictions";
+import { matchdayResult } from "./matchdayResult";
 import s from "./MatchdayPreview.module.css";
 
 type Markets = PrematchForecast["markets"];
@@ -87,6 +88,8 @@ export default function MatchPeek({ match, kickoff, statusLabel, href, locale, t
             </h2>
         </header>
         {source && <p className={s.peekSource}>{t("without_odds")} · {source}</p>}
+        {matchdayResult(match)?.fromRecord === false &&
+            <p className={s.peekReport}>{t("matchday_report_unconfirmed")}</p>}
         {body}
         {href && <Link className={s.peekOpen} href={href} prefetch={false}>
             {t("matchday_open_match")}<ArrowTopRightOnSquareIcon aria-hidden="true" />
