@@ -1,8 +1,9 @@
 "use client";
 
+import { useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { CalendarDaysIcon, ChartBarIcon, ChevronLeftIcon, ChevronRightIcon, ListBulletIcon, StarIcon } from "@heroicons/react/24/outline";
+import { CalendarDaysIcon, ChartBarIcon, ChevronLeftIcon, ChevronRightIcon, EyeIcon, ListBulletIcon, StarIcon } from "@heroicons/react/24/outline";
 import TeamLogo from "@/app/components/common/TeamLogo";
 import { useLanguage } from "@/app/components/common/LanguageProvider";
 import { getTeamFavoriteKey, toggleFavoriteValue } from "@/app/util/favorites/favorites";
@@ -10,6 +11,7 @@ import { useStoredFavorites } from "@/app/util/favorites/useStoredFavorites";
 import { resolvePredictionMatchResult } from "@/app/util/predictions/matchResult";
 import type { PredictionMatch } from "@/types/predictions";
 import MatchdayForecast from "./MatchdayForecast";
+import MatchPeek from "./MatchPeek";
 import { visibleMatchdayGroups, type MatchdaySection } from "./matchdayGroups";
 import s from "./MatchdayPreview.module.css";
 
@@ -48,6 +50,10 @@ export default function MatchdayPreview({ view, favoritesOnly, date, dates, hasR
     const href = (nextDate = date, mode = view, only = favoritesOnly) =>
         `/?date=${nextDate}&view=${mode}${only ? "&favorites=1" : ""}`;
     const index = dates.indexOf(date);
+    const scope = `${date}|${favoritesOnly}`;
+    const [peek, setPeek] = useState<{ key: string; scope: string } | null>(null);
+    const peekRef = useRef<HTMLElement>(null);
+    const mainRef = useRef<HTMLDivElement>(null);
 
     const { favorites: favoriteRows, leagues, shownMatches } = visibleMatchdayGroups(sections, {
         isFavoriteMatch: m => isFavoriteTeam(m.home_team) || isFavoriteTeam(m.away_team),
@@ -60,6 +66,32 @@ export default function MatchdayPreview({ view, favoritesOnly, date, dates, hasR
     });
     const dayLabel = (d: string) => dateFormat.format(new Date(d + "T12:00:00Z"));
     const matchHref = (id: number) => `/match/${id}?date=${date}${view === "fixtures" ? "&view=fixtures" : ""}${favoritesOnly ? "&favorites=1" : ""}`;
+    const matchId = (match: PredictionMatch) => match.event_id ?? eventIds[`${match.home_team}_vs_${match.away_team}_${date}`];
+    if (peek && peek.scope !== scope) setPeek(null);
+    const selected = peek?.scope === scope ? shownMatches.find(match => String(match.id) === peek.key) : undefined;
+    const peeked = selected ?? shownMatches[0];
+    const showPeek = (match: PredictionMatch) => setPeek({ key: String(match.id), scope });
+
+    useLayoutEffect(() => {
+        const panel = peekRef.current;
+        const main = mainRef.current;
+        if (!panel) return;
+        panel.style.transform = "";
+        const row = selected && main?.querySelector<HTMLElement>("article[data-peek]");
+        if (!row || !main) return;
+        const height = panel.offsetHeight;
+        const { top: rowTop, bottom: rowBottom } = row.getBoundingClientRect();
+        const rowVisible = rowBottom > 0 && rowTop < window.innerHeight;
+        const top = rowVisible ? Math.max(88, Math.min(rowTop, window.innerHeight - height - 12)) : rowTop;
+        const offset = Math.min(top - panel.getBoundingClientRect().top, main.offsetHeight - height);
+        if (offset > 0) panel.style.transform = `translateY(${Math.round(offset)}px)`;
+    });
+    const rowStatus = (match: PredictionMatch) => {
+        const { isFinished, displayStatus } = resolvePredictionMatchResult(match);
+        const status = isFinished ? "ft" : displayStatus === "inprogress" ? "live" : displayStatus === "postponed" ? "postponed" :
+            displayStatus === "canceled" ? "canceled" : null;
+        return { status, label: status === "ft" ? t("matchday_full_time") : status ? t(status) : null };
+    };
 
     function team(name: string, goals: number | null) {
         const key = teamKey(name);
@@ -74,12 +106,11 @@ export default function MatchdayPreview({ view, favoritesOnly, date, dates, hasR
     }
 
     function row(match: PredictionMatch, leagueName?: string) {
-        const id = match.event_id ?? eventIds[`${match.home_team}_vs_${match.away_team}_${date}`];
-        const { regularScore, isFinished, displayStatus } = resolvePredictionMatchResult(match);
-        const status = isFinished ? "ft" : displayStatus === "inprogress" ? "live" : displayStatus === "postponed" ? "postponed" :
-            displayStatus === "canceled" ? "canceled" : null;
-        const statusLabel = status === "ft" ? t("matchday_full_time") : status ? t(status) : null;
-        return <article key={match.id} id={id ? `match-${id}` : undefined} className={s.row} data-status={status ?? "upcoming"}>
+        const id = matchId(match);
+        const { regularScore } = resolvePredictionMatchResult(match);
+        const { status, label: statusLabel } = rowStatus(match);
+        const selected = match === peeked;
+        return <article key={match.id} id={id ? `match-${id}` : undefined} className={s.row} data-status={status ?? "upcoming"} data-peek={selected || undefined}>
             <div className={s.time}>
                 <span>{kickoff(match)}</span>
                 {statusLabel && <small>{statusLabel}</small>}
@@ -92,6 +123,9 @@ export default function MatchdayPreview({ view, favoritesOnly, date, dates, hasR
             <div className={s.forecast}>
                 <MatchdayForecast consensus={match.predictions.consensus} view={view} t={t} />
             </div>
+            <button type="button" className={s.peekButton} aria-controls="match-peek" aria-pressed={selected}
+                aria-label={`${t("matchday_peek_show")}: ${match.home_team} vs ${match.away_team}`} title={t("matchday_peek_show")}
+                onClick={() => showPeek(match)}><EyeIcon aria-hidden="true" /></button>
             {id ? <Link className={s.open} href={matchHref(id)} prefetch={false}
                 aria-label={`${match.home_team} vs ${match.away_team}`}><ChevronRightIcon /></Link> : <span />}
         </article>;
@@ -148,7 +182,7 @@ export default function MatchdayPreview({ view, favoritesOnly, date, dates, hasR
                     </a>
                 </li>)}</ul>
             </nav>}
-            <div className={s.main}>
+            <div ref={mainRef} className={s.main}>
                 {jumpTargets.length > 1 && <label className={s.jump}>
                     <select aria-label={t("matchday_jump_to_league")} value="" onChange={e => jumpTo(e.target.value)}>
                         <option value="" disabled>{t("matchday_jump_to_league")}</option>
@@ -184,6 +218,10 @@ export default function MatchdayPreview({ view, favoritesOnly, date, dates, hasR
                     </section>;
                 })}
             </div>
+            {peeked && <aside ref={peekRef} id="match-peek" className={s.peek} aria-labelledby="match-peek-title" aria-live="polite">
+                <MatchPeek key={peeked.id} match={peeked} kickoff={kickoff(peeked)} statusLabel={rowStatus(peeked).label}
+                    href={matchId(peeked) ? matchHref(matchId(peeked)) : null} locale={locale === "pl" ? "pl-PL" : "en-GB"} t={t} />
+            </aside>}
         </div>
     </div>;
 }

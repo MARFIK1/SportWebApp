@@ -144,6 +144,50 @@
     .leagueNav { display: block; }
     .jump { display: none; }
 }
+.peekButton, .peek { display: none; }
+@media (min-width: 1800px) {
+    .board { --peek-col: 28px; --main-col: 780px; width: min(100%, 1536px); }
+    .layout { grid-template-columns: 220px minmax(0, 1fr) 436px; grid-template-areas: "nav main peek"; }
+    .leagueNav { grid-area: nav; }
+    .main { grid-area: main; }
+    .row { grid-template-columns: var(--time-col) minmax(0, var(--teams-col)) minmax(0, 1fr) var(--forecast-col) var(--peek-col) var(--open-col); }
+    .columns { margin-right: calc(var(--peek-col) + var(--open-col) + 2 * var(--gap)); }
+    .open { grid-column: 6; }
+    .peekButton {
+        position: relative; z-index: 2; grid-column: 5;
+        display: inline-grid; place-items: center; width: 28px; height: 28px;
+        border-radius: 4px; color: var(--muted);
+    }
+    .peekButton:hover { background: var(--selected); color: var(--accent); }
+    .peekButton[aria-pressed=true] { background: var(--selected); color: var(--accent); }
+    .row[data-peek] { box-shadow: inset 3px 0 var(--accent); }
+    .peek {
+        grid-area: peek; display: block; overflow-anchor: none;
+        border: 1px solid var(--rule); border-radius: 6px; background: var(--paper);
+    }
+}
+.peekHeader { padding: 10px 14px; background: var(--band); border-bottom: 1px solid var(--rule); color: var(--muted); font-size: 12px; font-weight: 650; }
+.peekHeader h2 { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; margin: 6px 0 0; color: var(--ink); font-size: 16px; font-weight: 720; line-height: 1.3; }
+.peekHeader h2 span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.peekHeader h2 b { font-size: 17px; font-weight: 800; text-align: right; }
+.peekSource { margin: 0; padding: 8px 14px 0; color: var(--muted); font-size: 12px; }
+.peekStats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0; padding: 12px 14px; }
+.peekStats div { padding: 10px 12px; border: 1px solid var(--rule); border-radius: 6px; }
+.peekStats dt { color: var(--muted); font-size: 12px; font-weight: 650; }
+.peekStats dd { margin: 2px 0 0; font-size: 22px; font-weight: 750; }
+.peekNote { margin: 0; padding: 14px; color: var(--muted); font-size: 13px; }
+.peekTable { width: calc(100% - 28px); margin: 10px 14px 4px; border-collapse: collapse; font-size: 13px; text-align: left; }
+.peekTable caption { padding-bottom: 6px; color: var(--ink); font-size: 13px; font-weight: 720; text-align: left; }
+.peekTable th, .peekTable td { padding: 6px 8px 6px 0; border-top: 1px solid var(--rule); }
+.peekTable thead th { border-top: 0; color: var(--muted); font-size: 12px; font-weight: 600; }
+.peekTable tbody th { font-weight: 650; }
+.peekTable small { color: var(--muted); font-size: 12px; }
+.peekTable td[data-status=correct] { color: var(--accent); font-weight: 700; }
+.peekTable td[data-status=incorrect] { color: var(--live); font-weight: 700; }
+.peekTable td[data-status=unconfirmed] { color: var(--muted); }
+.peekOpen { display: flex; align-items: center; justify-content: center; gap: 6px; margin: 10px 14px 14px; padding: 8px; border: 1px solid var(--rule); border-radius: 6px; color: var(--accent); font-size: 13px; font-weight: 650; }
+.peekOpen:hover { background: var(--hover); }
+.peekOpen svg { width: 15px; height: 15px; }
 @media (max-width: 640px) {
     .board { --time-col: 42px; --gap: 8px; padding: 16px 10px 40px; }
     .heading { flex-wrap: wrap; gap: 10px; padding-bottom: 10px; }
