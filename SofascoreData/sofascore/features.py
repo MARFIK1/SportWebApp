@@ -5,6 +5,7 @@ ML Feature Generator for football match prediction.
 from datetime import datetime, timedelta
 from collections import defaultdict
 from .card_settlement import PL_CARD_PROFILE, card_labels, card_profile, settle_match_cards
+from .utils import is_finished_match
 
 
 class MLFeatureGenerator:
@@ -42,6 +43,14 @@ class MLFeatureGenerator:
     def _get_xg(self, match, side, default=0):
         value = self._get_optional_xg(match, side)
         return default if value is None else value
+
+    @staticmethod
+    def _has_final_score(match):
+        return (
+            is_finished_match(match)
+            and match.get('home_score') is not None
+            and match.get('away_score') is not None
+        )
 
     def _get_team_matches(self, team, matches, before_date):
         return [
@@ -157,7 +166,7 @@ class MLFeatureGenerator:
         standings = defaultdict(lambda: {'points': 0, 'gd': 0, 'gf': 0, 'matches': 0})
         
         for m in matches:
-            if (m.get('date') or '') >= before_date:
+            if (m.get('date') or '') >= before_date or not self._has_final_score(m):
                 continue
             
             home, away = m.get('home_team'), m.get('away_team')
@@ -353,6 +362,7 @@ class MLFeatureGenerator:
     
     def compute_strength_of_schedule(self, team, matches, before_date, n_opponents=5):
         """Average table position of recent opponents."""
+        matches = [m for m in matches if self._has_final_score(m)]
         team_matches = self._get_team_matches(team, matches, before_date)
         team_matches = sorted(team_matches, key=lambda x: x.get('date') or '', reverse=True)[:n_opponents]
         
