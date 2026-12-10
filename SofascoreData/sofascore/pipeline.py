@@ -15,6 +15,7 @@ from .dataset_builder import (
     build_season_feature_samples,
     deduplicate_matches,
     deduplicate_samples,
+    matches_with_source_season,
 )
 from .features import MLFeatureGenerator
 from .utils import (
@@ -197,12 +198,16 @@ def scrape_season_matches_incremental(scraper, dm, fg, tournament_id, season_id,
             print(f"   [SAVED] {len(notstarted)} upcoming matches")
 
     def regenerate_features(all_matches_data):
+        all_matches_data = matches_with_source_season({
+            'metadata': {'season': season_name},
+            'matches': all_matches_data,
+        })
         dm.save_processed_data(season_name, all_matches_data)
         history_matches = []
         all_seasons_path = os.path.join(dm.paths['raw'], 'all_seasons.json')
         combined = load_existing_data(all_seasons_path)
         if combined and isinstance(combined.get('matches'), list):
-            history_matches.extend(combined['matches'])
+            history_matches.extend(matches_with_source_season(combined))
         history_matches.extend(all_matches_data)
         history_matches, _ = deduplicate_matches(history_matches)
 
@@ -533,7 +538,7 @@ def combine_all_seasons_data(dm):
                 filepath = os.path.join(dm.paths['raw'], filename)
                 data = load_existing_data(filepath)
                 if data and 'matches' in data:
-                    all_matches.extend(data['matches'])
+                    all_matches.extend(matches_with_source_season(data))
                     season = data.get('metadata', {}).get('season', filename)
                     seasons_found.append(season)
     

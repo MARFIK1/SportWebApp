@@ -39,6 +39,7 @@ MODELS_DIR = Path(os.environ.get('SOFASCORE_MODELS_DIR', DATA_DIR / 'models')).r
 
 sys.path.insert(0, str(SCRIPT_DIR))
 
+from sofascore.dataset_builder import matches_with_source_season, usable_source_season
 from sofascore.features import MLFeatureGenerator
 from sofascore.forecast_history import sync_forecast_history
 from sofascore.card_settlement import (
@@ -895,16 +896,8 @@ def _source_status_rank(match: Dict) -> int:
     return 10
 
 
-def _usable_source_season(value) -> Optional[str]:
-    if isinstance(value, dict):
-        value = value.get('name')
-    if value in (None, ''):
-        return None
-
-    season = str(value).strip()
-    if not season or season.lower().startswith('scheduled '):
-        return None
-    return season
+_usable_source_season = usable_source_season
+_matches_with_source_season = matches_with_source_season
 
 
 def _source_season(match: Dict, metadata: Optional[Dict] = None) -> Optional[str]:
@@ -912,21 +905,6 @@ def _source_season(match: Dict, metadata: Optional[Dict] = None) -> Optional[str
         _usable_source_season(match.get('season')) or
         _usable_source_season((metadata or {}).get('season'))
     )
-
-
-def _matches_with_source_season(data: Dict) -> List[Dict]:
-    metadata = data.get('metadata') if isinstance(data, dict) else {}
-    matches = data.get('matches', []) if isinstance(data, dict) else []
-    result = []
-    for match in matches:
-        if not isinstance(match, dict):
-            continue
-        enriched = dict(match)
-        season = _source_season(enriched, metadata)
-        if season:
-            enriched['season'] = season
-        result.append(enriched)
-    return result
 
 
 def _dedupe_source_matches(matches: List[Dict]) -> List[Dict]:

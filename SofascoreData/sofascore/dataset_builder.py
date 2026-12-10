@@ -5,7 +5,7 @@ from typing import Dict, Iterable, List, Optional, Sequence
 from .utils import is_finished_match
 
 
-DATASET_BUILDER_VERSION = 6
+DATASET_BUILDER_VERSION = 7
 
 
 @dataclass(frozen=True)
@@ -15,6 +15,34 @@ class DatasetBuildResult:
     pending_samples: int
     duplicates_removed: int
     invalid_scores_removed: int
+
+
+def usable_source_season(value) -> Optional[str]:
+    if isinstance(value, dict):
+        value = value.get("name")
+    if value in (None, ""):
+        return None
+
+    season = str(value).strip()
+    if not season or season.lower().startswith("scheduled "):
+        return None
+    return season
+
+
+def matches_with_source_season(data: Dict) -> List[Dict]:
+    metadata = data.get("metadata") if isinstance(data, dict) else {}
+    matches = data.get("matches", []) if isinstance(data, dict) else []
+    file_season = usable_source_season((metadata or {}).get("season"))
+    result = []
+    for match in matches:
+        if not isinstance(match, dict):
+            continue
+        enriched = dict(match)
+        season = usable_source_season(enriched.get("season")) or file_season
+        if season:
+            enriched["season"] = season
+        result.append(enriched)
+    return result
 
 
 def match_sort_key(match: Dict):

@@ -28,6 +28,7 @@ from sofascore.dataset_builder import (
     build_season_feature_samples,
     deduplicate_matches,
     deduplicate_samples,
+    matches_with_source_season,
 )
 from sofascore.features import MLFeatureGenerator
 
@@ -373,7 +374,7 @@ def regenerate_competition_features(comp_type, country, comp_name,
         raw_file_full = os.path.join(raw_path, raw_file)
         try:
             with open(raw_file_full, 'r', encoding='utf-8') as source_file:
-                matches = json.load(source_file).get('matches', [])
+                matches = matches_with_source_season(json.load(source_file))
         except (OSError, ValueError, TypeError) as exc:
             print(f"[ERROR] {raw_file}: {exc}")
             continue
