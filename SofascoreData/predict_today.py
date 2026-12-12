@@ -5386,6 +5386,10 @@ def calculate_model_accuracy(matches: List[Dict]) -> Dict:
     return accuracy
 
 
+def _report_is_settled(matches: List[Dict]) -> bool:
+    return bool(matches) and all(is_finished_match(m) or is_inactive_match(m) for m in matches)
+
+
 def _refresh_report_summary_counts(report: Dict):
     matches = report.get('matches', [])
     for match in matches:
@@ -5405,7 +5409,7 @@ def _refresh_report_summary_counts(report: Dict):
     summary['unknown_matches'] = unknown
     summary['pending_matches'] = pending
     summary['model_accuracy'] = calculate_model_accuracy(matches)
-    report['status'] = 'finished' if pending == 0 and inprogress == 0 and total > 0 else 'unfinished'
+    report['status'] = 'finished' if _report_is_settled(matches) else 'unfinished'
 
 
 def create_report_from_results(results: List[Dict], target_date: str) -> Dict:
@@ -6070,9 +6074,7 @@ def main():
             existing_report['summary']['unknown_matches'] = sum(1 for m in all_matches if m.get('status') == 'unknown')
             existing_report['summary']['pending_matches'] = sum(1 for m in all_matches if m.get('status') == 'upcoming')
 
-            remaining = sum(1 for m in all_matches if m.get('status') in ('upcoming', 'inprogress'))
-            if remaining == 0 and len(all_matches) > 0:
-                existing_report['status'] = 'finished'
+            existing_report['status'] = 'finished' if _report_is_settled(all_matches) else 'unfinished'
 
             report_changed = json.dumps(
                 existing_report,
