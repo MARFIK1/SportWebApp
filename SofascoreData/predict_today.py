@@ -5192,6 +5192,28 @@ def _clear_match_settlement(match_entry: Dict) -> bool:
     return changed
 
 
+def _score_text_pair(score: Optional[str]):
+    parts = str(score or '').split('-')
+    if len(parts) != 2:
+        return None, None
+    return _score_number(parts[0].strip()), _score_number(parts[1].strip())
+
+
+def _result_from_score_text(score: Optional[str]) -> Optional[str]:
+    return _result_from_scores(*_score_text_pair(score))
+
+
+def _score_adds_saved_shootout(match_entry: Dict, fields: Dict) -> bool:
+    if fields.get('actual_penalty_score') is not None or not match_entry.get('decided_by_penalties'):
+        return False
+    saved_home, saved_away = _score_text_pair(match_entry.get('actual_score'))
+    pen_home, pen_away = _score_text_pair(match_entry.get('actual_penalty_score'))
+    source_home, source_away = _score_text_pair(fields.get('actual_score'))
+    if None in (saved_home, saved_away, pen_home, pen_away, source_home, source_away):
+        return False
+    return (source_home, source_away) == (saved_home + pen_home, saved_away + pen_away)
+
+
 def _apply_actual_fields_to_report_match(match_entry: Dict, m: Dict) -> Optional[str]:
     if isinstance(m.get('match_events'), list) and m.get('match_events'):
         match_entry['match_events'] = copy.deepcopy(m['match_events'])
@@ -5207,11 +5229,37 @@ def _apply_actual_fields_to_report_match(match_entry: Dict, m: Dict) -> Optional
         return None
 
     fields = _actual_fields_from_match(m)
-    match_entry['actual_score'] = fields.get('actual_score')
-    match_entry['actual_penalty_score'] = fields.get('actual_penalty_score')
-    match_entry['decided_by_penalties'] = fields.get('decided_by_penalties', False)
-    for key in ('actual_cards', 'actual_corners', 'actual_cards_profile', 'actual_cards_by_profile'):
-        match_entry[key] = fields.get(key)
+    saved_result = match_entry.get('actual_result')
+    source_result = fields.get('actual_result')
+    score_result = _result_from_score_text(fields.get('actual_score'))
+    if saved_result and source_result and source_result != saved_result \
+            and map_result_to_label(score_result or '') != source_result:
+        return saved_result
+    if saved_result and _score_adds_saved_shootout(match_entry, fields):
+        return saved_result
+
+    if fields.get('actual_penalty_score') is not None or score_result in ('H', 'A'):
+        match_entry['actual_penalty_score'] = fields.get('actual_penalty_score')
+        match_entry['decided_by_penalties'] = fields.get('decided_by_penalties', False)
+    else:
+        match_entry.setdefault('decided_by_penalties', False)
+    for key in ('actual_score', 'actual_corners'):
+        if fields.get(key) is not None:
+            match_entry[key] = fields[key]
+    if fields.get('actual_cards') is not None:
+        match_entry['actual_cards'] = fields['actual_cards']
+        if 'actual_cards_profile' in fields:
+            match_entry['actual_cards_profile'] = fields['actual_cards_profile']
+    known_cards_by_profile = {
+        profile: total
+        for profile, total in (fields.get('actual_cards_by_profile') or {}).items()
+        if total is not None
+    }
+    if known_cards_by_profile:
+        match_entry['actual_cards_by_profile'] = {
+            **(match_entry.get('actual_cards_by_profile') or {}),
+            **known_cards_by_profile,
+        }
 
     actual_result = fields.get('actual_result')
     if actual_result:
@@ -5274,6 +5322,8 @@ def _find_by_keys(index: Dict[str, Dict], keys: List[str]) -> Optional[Dict]:
 def _sync_nonfinal_report_status(match_entry: Dict, source_match: Dict) -> bool:
     source_status = match_status(source_match)
     if source_status not in {'postponed', 'canceled', 'inprogress'}:
+        return False
+    if source_status == 'inprogress' and is_finished_match(match_entry) and match_entry.get('actual_result'):
         return False
     changed = _clear_match_settlement(match_entry)
     if match_status(match_entry) == source_status:
