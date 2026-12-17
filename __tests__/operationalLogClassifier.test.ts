@@ -111,6 +111,37 @@ const CONTINUING_FAILURE_WITH_SUCCESS_LOG = [
     ...TRANSCRIPT_END,
 ].join("\n");
 
+const STALE_FINISH_LINE = "Local daily refresh finished on stale data (exit code 10).";
+
+const STALE_FINISH_AFTER_STEP_SUCCESS_LOG = [
+    "Lineup refresh, build, and deployment finished successfully.",
+    "==> Build production bundle",
+    STALE_FINISH_LINE,
+    "Windows PowerShell transcript end",
+].join("\n");
+
+const STALE_FINISH_ONLY_LOG = [
+    "==> Build production bundle",
+    STALE_FINISH_LINE,
+    "Windows PowerShell transcript end",
+].join("\n");
+
+const WRAPPED_CONTINUING_LINES = (code: string) => [
+    "==> Update finished report 2026-12-08",
+    `WARNING: Update finished report 2026-12-08 failed with exit code ${code},`,
+    "continuing",
+];
+
+function wrappedContinuingLog(newline: string, code: string): string {
+    return [
+        ...WRAPPED_CONTINUING_LINES(code),
+        "==> Build production bundle",
+        "> node scripts/build-prod.mjs",
+        STALE_FINISH_LINE,
+        ...TRANSCRIPT_END,
+    ].join(newline);
+}
+
 describe.each(classifiers)("operational log classifier: %s", (_name, classifier) => {
     it("marks a partial refresh without a blocked marker as partial", () => {
         expect(classifier.status(PARTIAL_REFRESH_LOG)).toBe("partial");
@@ -193,5 +224,67 @@ describe.each(classifiers)("operational log classifier: %s", (_name, classifier)
 
     it("keeps continuing failures in a run that finished successfully as partial", () => {
         expect(classifier.status(CONTINUING_FAILURE_WITH_SUCCESS_LOG)).toBe("partial");
+    });
+
+    it("lets a final stale-data finish win over an earlier step success", () => {
+        expect(classifier.status(STALE_FINISH_AFTER_STEP_SUCCESS_LOG)).toBe("partial");
+        expect(classifier.summary(STALE_FINISH_AFTER_STEP_SUCCESS_LOG, "partial")).toBe(STALE_FINISH_LINE);
+    });
+
+    it("describes a stale-data finish without an earlier success by its final message", () => {
+        expect(classifier.status(STALE_FINISH_ONLY_LOG)).toBe("partial");
+        expect(classifier.summary(STALE_FINISH_ONLY_LOG, "partial")).toBe(STALE_FINISH_LINE);
+    });
+
+    it.each([
+        ["LF", "\n", "1"],
+        ["CRLF", "\r\n", "1"],
+        ["LF, multi-digit code", "\n", "120"],
+        ["CRLF, multi-digit code", "\r\n", "120"],
+    ])("treats continuing wrapped onto the next line as partial (%s)", (_label, newline, code) => {
+        const log = wrappedContinuingLog(newline, code);
+        expect(classifier.status(log)).toBe("partial");
+        expect(classifier.summary(log, "partial")).toBe(
+            `WARNING: Update finished report 2026-12-08 failed with exit code ${code}, continuing`,
+        );
+    });
+
+    it("treats a wrapped continuing with a negative exit code in a successful run as partial", () => {
+        const log = [
+            ...WRAPPED_CONTINUING_LINES("-1073741205"),
+            "==> Build production bundle",
+            "==> Deploy to Vercel",
+            "done. production: https://sport-web-app-eight.vercel.app",
+            "Local daily refresh finished successfully.",
+            ...TRANSCRIPT_END,
+        ].join("\r\n");
+        expect(classifier.status(log)).toBe("partial");
+        expect(classifier.summary(log, "partial")).toBe(
+            "WARNING: Update finished report 2026-12-08 failed with exit code -1073741205, continuing",
+        );
+    });
+
+    it("keeps a final deploy failure after a wrapped continuing and a blocked marker as failed", () => {
+        const log = [
+            ...WRAPPED_CONTINUING_LINES("1"),
+            BLOCKED_MARKER,
+            "==> Build production bundle",
+            "==> Deploy to Vercel",
+            "Local daily refresh failed: Deploy to Vercel failed with exit code 1",
+            ...TRANSCRIPT_END,
+        ].join("\r\n");
+        expect(classifier.status(log)).toBe("failed");
+        expect(classifier.summary(log, "failed")).toBe("Local daily refresh failed: Deploy to Vercel failed with exit code 1");
+    });
+
+    it("does not join a fatal failure with an unrelated next line", () => {
+        const log = [
+            "==> Deploy to Vercel",
+            "Local daily refresh failed: Deploy to Vercel failed with exit code 1",
+            "continuing cleanup of temporary files",
+            ...TRANSCRIPT_END,
+        ].join("\n");
+        expect(classifier.status(log)).toBe("failed");
+        expect(classifier.summary(log, "failed")).toBe("Local daily refresh failed: Deploy to Vercel failed with exit code 1");
     });
 });
