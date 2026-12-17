@@ -5192,7 +5192,29 @@ def _clear_match_settlement(match_entry: Dict) -> bool:
     return changed
 
 
-def _apply_actual_fields_to_report_match(match_entry: Dict, m: Dict) -> Optional[str]:
+def _score_text_pair(score: Optional[str]):
+    parts = str(score or '').split('-')
+    if len(parts) != 2:
+        return None, None
+    return _score_number(parts[0].strip()), _score_number(parts[1].strip())
+
+
+def _result_from_score_text(score: Optional[str]) -> Optional[str]:
+    return _result_from_scores(*_score_text_pair(score))
+
+
+def _score_adds_saved_shootout(match_entry: Dict, fields: Dict) -> bool:
+    if fields.get('actual_penalty_score') is not None or not match_entry.get('decided_by_penalties'):
+        return False
+    saved_home, saved_away = _score_text_pair(match_entry.get('actual_score'))
+    pen_home, pen_away = _score_text_pair(match_entry.get('actual_penalty_score'))
+    source_home, source_away = _score_text_pair(fields.get('actual_score'))
+    if None in (saved_home, saved_away, pen_home, pen_away, source_home, source_away):
+        return False
+    return (source_home, source_away) == (saved_home + pen_home, saved_away + pen_away)
+
+
+def _copy_source_match_details(match_entry: Dict, m: Dict) -> None:
     if isinstance(m.get('match_events'), list) and m.get('match_events'):
         match_entry['match_events'] = copy.deepcopy(m['match_events'])
         match_entry['match_events_collected'] = bool(m.get('match_events_collected'))
@@ -5202,16 +5224,74 @@ def _apply_actual_fields_to_report_match(match_entry: Dict, m: Dict) -> Optional
     if m.get('match_lineups_checked'):
         match_entry['match_lineups_checked'] = True
 
+
+def _report_match_is_settled(match_entry: Dict) -> bool:
+    return is_finished_match(match_entry) and bool(match_entry.get('actual_result'))
+
+
+def _source_contradicts_saved_settlement(match_entry: Dict, fields: Dict, score_result: Optional[str]) -> bool:
+    saved_result = match_entry.get('actual_result')
+    source_result = fields.get('actual_result')
+    if not saved_result or not source_result:
+        return False
+    score_label = map_result_to_label(score_result) if score_result else None
+    if score_label and score_label != source_result:
+        return True
+    if source_result != saved_result and score_label != source_result:
+        return True
+    return _score_adds_saved_shootout(match_entry, fields)
+
+
+def _apply_card_fields_to_report_match(match_entry: Dict, m: Dict) -> None:
+    known = {
+        profile: total
+        for profile, total in (m.get('card_totals_by_profile') or {}).items()
+        if total is not None
+    }
+    total = m.get('total_cards')
+    total_profile = card_profile(m.get(CARD_PROFILE_FIELD))
+    if total is not None:
+        if known.get(total_profile, total) != total:
+            return
+        known[total_profile] = total
+    if not known:
+        return
+
+    by_profile = {**(match_entry.get('actual_cards_by_profile') or {}), **known}
+    match_entry['actual_cards_by_profile'] = by_profile
+    if total is not None:
+        match_entry['actual_cards'] = total
+        match_entry['actual_cards_profile'] = total_profile
+        return
+    saved_profile = card_profile(match_entry.get('actual_cards_profile'))
+    if saved_profile in known:
+        match_entry['actual_cards'] = known[saved_profile]
+        match_entry['actual_cards_profile'] = saved_profile
+
+
+def _apply_actual_fields_to_report_match(match_entry: Dict, m: Dict) -> Optional[str]:
     if not is_finished_match(m):
+        if _report_match_is_settled(match_entry) and not is_inactive_match(m):
+            return match_entry['actual_result']
+        _copy_source_match_details(match_entry, m)
         _clear_match_settlement(match_entry)
         return None
 
     fields = _actual_fields_from_match(m)
-    match_entry['actual_score'] = fields.get('actual_score')
-    match_entry['actual_penalty_score'] = fields.get('actual_penalty_score')
-    match_entry['decided_by_penalties'] = fields.get('decided_by_penalties', False)
-    for key in ('actual_cards', 'actual_corners', 'actual_cards_profile', 'actual_cards_by_profile'):
-        match_entry[key] = fields.get(key)
+    score_result = _result_from_score_text(fields.get('actual_score'))
+    if _source_contradicts_saved_settlement(match_entry, fields, score_result):
+        return match_entry['actual_result']
+
+    _copy_source_match_details(match_entry, m)
+    if fields.get('actual_penalty_score') is not None or score_result in ('H', 'A'):
+        match_entry['actual_penalty_score'] = fields.get('actual_penalty_score')
+        match_entry['decided_by_penalties'] = fields.get('decided_by_penalties', False)
+    else:
+        match_entry.setdefault('decided_by_penalties', False)
+    for key in ('actual_score', 'actual_corners'):
+        if fields.get(key) is not None:
+            match_entry[key] = fields[key]
+    _apply_card_fields_to_report_match(match_entry, m)
 
     actual_result = fields.get('actual_result')
     if actual_result:
@@ -5274,6 +5354,8 @@ def _find_by_keys(index: Dict[str, Dict], keys: List[str]) -> Optional[Dict]:
 def _sync_nonfinal_report_status(match_entry: Dict, source_match: Dict) -> bool:
     source_status = match_status(source_match)
     if source_status not in {'postponed', 'canceled', 'inprogress'}:
+        return False
+    if source_status == 'inprogress' and is_finished_match(match_entry) and match_entry.get('actual_result'):
         return False
     changed = _clear_match_settlement(match_entry)
     if match_status(match_entry) == source_status:
@@ -5386,6 +5468,10 @@ def calculate_model_accuracy(matches: List[Dict]) -> Dict:
     return accuracy
 
 
+def _report_is_settled(matches: List[Dict]) -> bool:
+    return bool(matches) and all(is_finished_match(m) or is_inactive_match(m) for m in matches)
+
+
 def _refresh_report_summary_counts(report: Dict):
     matches = report.get('matches', [])
     for match in matches:
@@ -5405,7 +5491,7 @@ def _refresh_report_summary_counts(report: Dict):
     summary['unknown_matches'] = unknown
     summary['pending_matches'] = pending
     summary['model_accuracy'] = calculate_model_accuracy(matches)
-    report['status'] = 'finished' if pending == 0 and inprogress == 0 and total > 0 else 'unfinished'
+    report['status'] = 'finished' if _report_is_settled(matches) else 'unfinished'
 
 
 def create_report_from_results(results: List[Dict], target_date: str) -> Dict:
@@ -5528,11 +5614,11 @@ def update_report_with_results(
         actual_result = _apply_actual_fields_to_report_match(match, m)
         if is_inactive_match(m):
             match['status'] = new_status
-        elif new_status == 'inprogress':
-            match['status'] = 'inprogress'
         elif actual_result:
             match['status'] = 'finished'
             _mark_match_prediction_correctness(match, actual_result)
+        elif new_status == 'inprogress':
+            match['status'] = 'inprogress'
         elif new_status in {'upcoming', 'unknown'}:
             match['status'] = new_status
 
@@ -6070,9 +6156,7 @@ def main():
             existing_report['summary']['unknown_matches'] = sum(1 for m in all_matches if m.get('status') == 'unknown')
             existing_report['summary']['pending_matches'] = sum(1 for m in all_matches if m.get('status') == 'upcoming')
 
-            remaining = sum(1 for m in all_matches if m.get('status') in ('upcoming', 'inprogress'))
-            if remaining == 0 and len(all_matches) > 0:
-                existing_report['status'] = 'finished'
+            existing_report['status'] = 'finished' if _report_is_settled(all_matches) else 'unfinished'
 
             report_changed = json.dumps(
                 existing_report,
