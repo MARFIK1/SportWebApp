@@ -425,8 +425,15 @@ function isBuildOrDeployLog(raw: string): boolean {
 }
 
 const SOFASCORE_ACCESS_PREFIX = "[SOFASCORE_ACCESS]";
-const PARTIAL_RUN_PATTERN = /failed with exit code \d+, continuing|Build\/deploy will continue with existing reports|Sofascore API is blocked for this session|\[SOFASCORE_ACCESS\].*"status"\s*:\s*"blocked"/i;
+const PARTIAL_RUN_PATTERN = /failed with exit code -?\d+, continuing|Build\/deploy will continue with existing reports|Sofascore API is blocked for this session|\[SOFASCORE_ACCESS\].*"status"\s*:\s*"blocked"/i;
 const NOOP_SUCCESS_PATTERN = /did not change; build and deployment are not needed|skipping lineup refresh|deployment skipped by configuration/i;
+const FATAL_RUN_PATTERN = /(?:refresh|training) failed: |failed with exit code -?\d+(?!\d|, continuing)/i;
+const STALE_FINISH_PATTERN = /finished on stale data/i;
+const WRAPPED_CONTINUING_PATTERN = /(failed with exit code -?\d+,)[ \t]*\r?\n[ \t]*(continuing\b)/gi;
+
+function unwrapContinuingLines(raw: string): string {
+    return raw.replace(WRAPPED_CONTINUING_PATTERN, "$1 $2");
+}
 
 export function parseSofascoreAccessStatus(raw: string): SofascoreAccessStatus | null {
     const markerLines = raw
@@ -463,14 +470,18 @@ export function parseSofascoreAccessStatus(raw: string): SofascoreAccessStatus |
     };
 }
 
-export function classifyOperationalLog(raw: string): OperationalLogStatus {
+export function classifyOperationalLog(log: string): OperationalLogStatus {
+    const raw = unwrapContinuingLines(log);
     const accessBlocked = parseSofascoreAccessStatus(raw) !== null;
+    if (FATAL_RUN_PATTERN.test(raw)) return "failed";
+    if (STALE_FINISH_PATTERN.test(raw)) return "partial";
     if (/finished successfully/i.test(raw)) {
         return PARTIAL_RUN_PATTERN.test(raw) || accessBlocked ? "partial" : "success";
     }
-    if (accessBlocked) return isBuildOrDeployLog(raw) ? "partial" : "failed";
+    if (isBuildOrDeployLog(raw) && (accessBlocked || PARTIAL_RUN_PATTERN.test(raw))) return "partial";
+    if (accessBlocked) return "failed";
     if (NOOP_SUCCESS_PATTERN.test(raw)) return "success";
-    if (/failed with exit code|TerminatingError|Jupyter command .* not found|DEV_NOT_READY|error=/i.test(raw)) return "failed";
+    if (/failed with exit code|TerminatingError(?!\(Stop-Process\))|Jupyter command .* not found|DEV_NOT_READY|error=/i.test(raw)) return "failed";
     if (isBuildOrDeployLog(raw)) return "success";
     return "unknown";
 }
@@ -479,9 +490,15 @@ function isCompleteLog(raw: string): boolean {
     return /Windows PowerShell transcript end|finished successfully|failed with exit code|TerminatingError/i.test(raw);
 }
 
-export function summarizeOperationalLog(raw: string, status: OperationalLogStatus): string {
+export function summarizeOperationalLog(log: string, status: OperationalLogStatus): string {
+    const raw = unwrapContinuingLines(log);
     const lines = raw.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
     const access = parseSofascoreAccessStatus(raw);
+
+    if (status === "failed") {
+        const fatal = lines.find((line) => FATAL_RUN_PATTERN.test(line));
+        if (fatal) return fatal.slice(0, 240);
+    }
 
     if (access && (status === "partial" || status === "failed")) {
         return `Sofascore access blocked: ${access.code} ${access.reason} (${access.endpoint}).`;
@@ -490,6 +507,8 @@ export function summarizeOperationalLog(raw: string, status: OperationalLogStatu
     if (status === "partial") {
         const partial = lines.find((line) => PARTIAL_RUN_PATTERN.test(line));
         if (partial) return partial.slice(0, 240);
+        const staleFinish = lines.find((line) => STALE_FINISH_PATTERN.test(line));
+        if (staleFinish) return staleFinish.slice(0, 240);
     }
 
     if (status === "success") {
@@ -499,7 +518,7 @@ export function summarizeOperationalLog(raw: string, status: OperationalLogStatu
         if (noop) return noop.slice(0, 240);
     }
 
-    const failure = lines.find((line) => /failed with exit code|TerminatingError|not found|DEV_NOT_READY|error=/i.test(line));
+    const failure = lines.find((line) => /failed with exit code|TerminatingError(?!\(Stop-Process\))|not found|DEV_NOT_READY|error=/i.test(line));
     if (failure) return failure.slice(0, 240);
 
     const success = lines.find((line) => /finished successfully/i.test(line));
