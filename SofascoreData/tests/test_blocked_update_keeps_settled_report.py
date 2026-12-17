@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import predict_today
-from sofascore.card_settlement import LEGACY_CARD_PROFILE, PL_CARD_PROFILE
+from sofascore.card_settlement import CARD_PROFILE_FIELD, LEGACY_CARD_PROFILE, PL_CARD_PROFILE
 
 
 REPORT_DATE = '2026-12-07'
@@ -31,6 +31,8 @@ KEPT_FIELDS = (
     'predictions',
     'consensus',
     'prematch_forecasts',
+    'match_events',
+    'match_lineups',
 )
 
 
@@ -63,6 +65,11 @@ def settled_report_match(index):
             'before_lineups': {'recorded_at': '2026-12-07T16:00:00Z', 'markets': {'result': forecast}},
             'confirmed_lineups': {'recorded_at': '2026-12-07T17:05:00Z', 'markets': {'result': forecast}},
         },
+        'match_events': [{'type': 'goal', 'minute': 10 + index, 'team': 'home'}],
+        'match_events_collected': True,
+        'match_lineups': {'confirmed': True, 'home': {'players': [f'H{index}']}, 'away': {'players': [f'A{index}']}},
+        'match_lineups_collected': True,
+        'match_lineups_checked': True,
     }
 
 
@@ -129,20 +136,37 @@ def kept(report):
     return [{key: match.get(key) for key in KEPT_FIELDS} for match in report['matches']]
 
 
+def settled_cards(match, profile):
+    by_profile = match.get('actual_cards_by_profile')
+    if isinstance(by_profile, dict) and profile in by_profile:
+        return by_profile[profile]
+    return match.get('actual_cards') if (match.get('actual_cards_profile') or LEGACY_CARD_PROFILE) == profile else None
+
+
+def cards_over_3_5(match, profile):
+    cards = settled_cards(match, profile)
+    return None if cards is None else ('OVER' if cards > 3.5 else 'UNDER')
+
+
+def settled_report():
+    return {
+        'date': REPORT_DATE,
+        'status': 'finished',
+        'updated_at': '2026-12-08 23:25:57',
+        'summary': {},
+        'matches': [settled_report_match(index) for index in range(len(RESULTS))],
+    }
+
+
 class BlockedUpdateKeepsSettledReportTests(unittest.TestCase):
     def run_blocked_update(self, source_variant):
         sources = [source_match(index, source_variant) for index in range(len(RESULTS))]
         return self.run_update(sources, source_ok=False)
 
-    def run_update(self, sources, *, source_ok, matched_count=None):
-        report = {
-            'date': REPORT_DATE,
-            'status': 'finished',
-            'updated_at': '2026-12-08 23:25:57',
-            'summary': {},
-            'matches': [settled_report_match(index) for index in range(len(RESULTS))],
-        }
-        before = kept(report)
+    def run_update(self, sources, *, source_ok, matched_count=None, prepare=None):
+        report = settled_report()
+        if prepare:
+            prepare(report)
 
         with tempfile.TemporaryDirectory() as tmp:
             reports_dir = Path(tmp) / 'reports'
@@ -150,7 +174,14 @@ class BlockedUpdateKeepsSettledReportTests(unittest.TestCase):
             date_dir = reports_dir / REPORT_DATE
             date_dir.mkdir(parents=True)
             data_dir.mkdir()
-            (date_dir / 'predictions_finished.json').write_text(json.dumps(report), encoding='utf-8')
+
+            with (
+                patch.object(predict_today, 'REPORTS_DIR', reports_dir),
+                patch.object(predict_today, 'DATA_DIR', data_dir),
+                patch.object(predict_today, 'SELECTED_EVENT_ID', None),
+            ):
+                predict_today.save_report(report, REPORT_DATE)
+                before = kept(predict_today.load_existing_report(REPORT_DATE))
 
             with (
                 patch.object(predict_today, 'REPORTS_DIR', reports_dir),
@@ -172,7 +203,8 @@ class BlockedUpdateKeepsSettledReportTests(unittest.TestCase):
                     pass
 
             files = sorted(path.name for path in date_dir.glob('predictions_*.json'))
-            saved = json.loads((date_dir / files[0]).read_text(encoding='utf-8'))
+            with patch.object(predict_today, 'REPORTS_DIR', reports_dir):
+                saved = predict_today.load_existing_report(REPORT_DATE)
 
         return before, files, saved
 
@@ -207,6 +239,7 @@ class BlockedUpdateKeepsSettledReportTests(unittest.TestCase):
             'actual_result': 'DRAW',
             'actual_score': '2-2',
             'actual_cards': 5,
+            'actual_cards_by_profile': {LEGACY_CARD_PROFILE: 5, PL_CARD_PROFILE: 3},
             'actual_corners': 7,
             'predictions': {'XGBoost': {**before[0]['predictions']['XGBoost'], 'correct': False}},
             'consensus': {**before[0]['consensus'], 'correct': False},
@@ -233,7 +266,6 @@ class BlockedUpdateKeepsSettledReportTests(unittest.TestCase):
         self.assertEqual(files, ['predictions_finished.json'])
         self.assertEqual(kept(saved), [before[0], corrected, before[2]])
 
-
     def test_source_ok_without_matched_events_keeps_shootout_against_raw_score_including_it(self):
         sources = [source_match(index, 'raw score including the saved shootout') for index in range(len(RESULTS))]
 
@@ -242,6 +274,107 @@ class BlockedUpdateKeepsSettledReportTests(unittest.TestCase):
         self.assertEqual(files, ['predictions_finished.json'])
         self.assertEqual(saved['status'], 'finished')
         self.assertEqual(kept(saved), before)
+
+    def test_card_corrections_keep_the_total_and_the_profile_map_consistent_for_the_consumer(self):
+        cases = (
+            ('4 -> 5', {'total_cards': 5}, 5, 3, 'OVER'),
+            ('4 -> 3', {'total_cards': 3}, 3, 3, 'UNDER'),
+            ('4 -> 0', {'total_cards': 0}, 0, 3, 'UNDER'),
+            ('missing value', {'total_cards': None}, 4, 3, 'OVER'),
+            (
+                'partial map',
+                {CARD_PROFILE_FIELD: PL_CARD_PROFILE, 'total_cards': 5, 'card_totals_by_profile': {PL_CARD_PROFILE: 5, LEGACY_CARD_PROFILE: None}},
+                4,
+                5,
+                'OVER',
+            ),
+            (
+                'total disagrees with the map of the same profile',
+                {CARD_PROFILE_FIELD: PL_CARD_PROFILE, 'total_cards': 5, 'card_totals_by_profile': {PL_CARD_PROFILE: 6}},
+                4,
+                3,
+                'OVER',
+            ),
+        )
+        for label, card_fields, legacy, pl, legacy_over in cases:
+            with self.subTest(label):
+                sources = [source_match(index, 'same results') for index in range(len(RESULTS))]
+                sources[0].update(card_fields)
+
+                before, _files, saved = self.run_update(sources, source_ok=True)
+                match = saved['matches'][0]
+
+                self.assertEqual(settled_cards(match, LEGACY_CARD_PROFILE), legacy)
+                self.assertEqual(settled_cards(match, PL_CARD_PROFILE), pl)
+                self.assertEqual(cards_over_3_5(match, LEGACY_CARD_PROFILE), legacy_over)
+                self.assertEqual(match['actual_cards_by_profile'][match['actual_cards_profile']], match['actual_cards'])
+                self.assertEqual(kept(saved)[1:], before[1:])
+
+    def test_inconsistent_result_and_score_pair_is_rejected_even_with_the_same_label(self):
+        for source_ok, matched_count in ((False, None), (True, 0)):
+            with self.subTest(source_ok=source_ok):
+                sources = [source_match(index, 'same results') for index in range(len(RESULTS))]
+                sources[0].update({'result': 'H', 'score': '0-3'})
+
+                before, files, saved = self.run_update(sources, source_ok=source_ok, matched_count=matched_count)
+
+                self.assertEqual(files, ['predictions_finished.json'])
+                self.assertEqual(kept(saved), before)
+
+    def test_rejected_shootout_sum_does_not_replace_saved_events_or_lineups(self):
+        sources = [source_match(index, 'same results') for index in range(len(RESULTS))]
+        sources[1] = {
+            **raw_source_match(1, '5-4'),
+            'match_events': [{'type': 'goal', 'minute': 90, 'team': 'away'}],
+            'match_events_collected': True,
+            'match_lineups': {'confirmed': True, 'home': {'players': ['X1']}, 'away': {'players': ['X2']}},
+            'match_lineups_collected': True,
+        }
+
+        before, files, saved = self.run_update(sources, source_ok=False)
+
+        self.assertEqual(files, ['predictions_finished.json'])
+        self.assertEqual(kept(saved), before)
+
+    def test_consistent_source_still_fills_in_missing_lineups(self):
+        lineups = {'confirmed': True, 'home': {'players': ['N1']}, 'away': {'players': ['N2']}}
+        sources = [source_match(index, 'same results') for index in range(len(RESULTS))]
+        sources[0].update({'match_lineups': lineups, 'match_lineups_collected': True})
+
+        def without_lineups(report):
+            for key in ('match_lineups', 'match_lineups_collected', 'match_lineups_checked'):
+                report['matches'][0].pop(key)
+
+        before, _files, saved = self.run_update(sources, source_ok=False, prepare=without_lineups)
+
+        self.assertIsNone(before[0]['match_lineups'])
+        self.assertEqual(saved['matches'][0]['match_lineups'], lineups)
+        self.assertEqual({**kept(saved)[0], 'match_lineups': None}, before[0])
+
+    def test_fresh_results_path_keeps_a_settled_match_against_live_and_not_started_snapshots(self):
+        for variant in ('live snapshot', 'not started snapshot'):
+            with self.subTest(variant):
+                report = settled_report()
+                before = kept(report)
+
+                predict_today.update_report_with_results(
+                    report,
+                    [{'match': source_match(index, variant)} for index in range(len(RESULTS))],
+                    now_timestamp=1796700000,
+                )
+
+                self.assertEqual(kept(report), before)
+
+    def test_fresh_results_path_still_applies_a_consistent_correction(self):
+        report = settled_report()
+        sources = [source_match(index, 'same results') for index in range(len(RESULTS))]
+        sources[0].update({'result': 'D', 'score': '2-2'})
+
+        predict_today.update_report_with_results(report, [{'match': source} for source in sources], now_timestamp=1796700000)
+
+        self.assertEqual(report['matches'][0]['status'], 'finished')
+        self.assertEqual((report['matches'][0]['actual_result'], report['matches'][0]['actual_score']), ('DRAW', '2-2'))
+        self.assertFalse(report['matches'][0]['consensus']['correct'])
 
 
 if __name__ == '__main__':
