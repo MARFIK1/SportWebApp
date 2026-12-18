@@ -1,10 +1,14 @@
+import crypto from "crypto";
 import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
+import modelArtifactId from "./lib/model-artifact-id.cjs";
 import snapshotHelpers from "./lib/prebuild-snapshot.cjs";
 
+const { artifactIdentityFromManifestBytes } = modelArtifactId;
 const {
     filterMatchesByCutoff,
+    isValidYmd,
     isYmdWithinBounds,
     matchYmd,
     parseOptionalYmd,
@@ -41,6 +45,7 @@ const REPORT_START = parseOptionalYmd(process.env.PREBUILD_REPORT_START, "PREBUI
 if (DATA_CUTOFF && REPORT_START && REPORT_START > DATA_CUTOFF) {
     throw new Error("PREBUILD_REPORT_START must not be later than PREBUILD_DATA_CUTOFF");
 }
+const REPORT_REFERENCE_YMD = DATA_CUTOFF || todayYmd();
 
 const MATCH_FIELDS = new Set([
     "event_id", "home_team", "away_team", "home_team_id", "away_team_id",
@@ -548,7 +553,7 @@ function copyReportsWindowed(srcReports, destReports) {
     const past = Math.max(0, parseInt(process.env.PREBUILD_REPORT_DAYS_PAST || "30", 10));
     const futureValue = process.env.PREBUILD_REPORT_DAYS_FUTURE;
     const future = futureValue ? Math.max(0, parseInt(futureValue, 10)) : null;
-    const today = DATA_CUTOFF || todayYmd();
+    const today = REPORT_REFERENCE_YMD;
     const { minYmd, maxYmd } = resolveReportBounds({
         copyAll,
         past,
@@ -600,32 +605,88 @@ function pathInside(parent, candidate) {
     return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative));
 }
 
+function isRegularFile(filePath) {
+    return fs.statSync(filePath, { throwIfNoEntry: false })?.isFile() === true;
+}
+
+function fileSha256(filePath) {
+    const hash = crypto.createHash("sha256");
+    const buffer = Buffer.alloc(1024 * 1024);
+    const descriptor = fs.openSync(filePath, "r");
+    try {
+        let bytesRead;
+        while ((bytesRead = fs.readSync(descriptor, buffer, 0, buffer.length, null)) > 0) {
+            hash.update(buffer.subarray(0, bytesRead));
+        }
+    } finally {
+        fs.closeSync(descriptor);
+    }
+    return hash.digest("hex");
+}
+
+function checkDefaultArtifact(variantName, manifest, artifactPath, hashArtifact) {
+    const stat = fs.statSync(artifactPath, { throwIfNoEntry: false });
+    if (stat && !stat.isFile()) {
+        throw new Error("default model artifact is not a regular file: " + variantName);
+    }
+    if (!manifest.artifact_sha256) return { status: "not_declared" };
+    if (!stat) return { status: "unchecked", issue: "artifact file not present; metadata-only model source" };
+    if (hashArtifact() !== manifest.artifact_sha256) {
+        throw new Error("default model artifact checksum does not match its manifest: " + variantName);
+    }
+    return { status: "verified" };
+}
+
 function copyActiveModelMetadata(sourceModels, outModels) {
     const variants = [
         {
             name: "without_odds",
             pointer: "active_without_odds.json",
+            fallbackArtifact: "universal_predictor.pkl",
             fallbackManifest: "universal_predictor.pkl.manifest.json",
         },
         {
             name: "with_odds",
             pointer: "active_with_odds.json",
+            fallbackArtifact: "universal_predictor_with_odds.pkl",
             fallbackManifest: "universal_predictor_with_odds.pkl.manifest.json",
         },
     ];
     const active = {};
+    const pointerIssues = [];
     ensureDir(outModels);
 
     for (const variant of variants) {
         const sourcePointer = path.join(sourceModels, variant.pointer);
         const pointer = readJsonIfExists(sourcePointer);
+        let pointerIssue = null;
+        if (!pointer && fs.existsSync(sourcePointer)) {
+            pointerIssue = "active pointer is not readable JSON; prebuild and Python use the default artifact";
+            pointerIssues.push({ variant: variant.name, issue: pointerIssue });
+        }
         let manifestRelative = pointer?.manifest || variant.fallbackManifest;
         const sourceManifest = path.resolve(sourceModels, manifestRelative);
         if (!pathInside(sourceModels, sourceManifest)) {
             throw new Error("model manifest escapes source models directory: " + manifestRelative);
         }
         const manifest = readJsonIfExists(sourceManifest);
-        if (!manifest) continue;
+        if (!manifest) {
+            if (pointer) {
+                pointerIssue = "active pointer references a missing or unreadable manifest; Python falls back to the default artifact";
+                pointerIssues.push({ variant: variant.name, issue: pointerIssue });
+                active[variant.name] = {
+                    pointer,
+                    artifact_id: null,
+                    artifact_id_source: "unverifiable",
+                    artifact_id_issue: pointerIssue,
+                    pointer_issue: pointerIssue,
+                    release_id: pointer.release_id || null,
+                    manifest: manifestRelative.replace(/\\/g, "/"),
+                    manifest_version: null,
+                };
+            }
+            continue;
+        }
 
         if (pointer) {
             if (pointer.variant !== variant.name) {
@@ -636,31 +697,74 @@ function copyActiveModelMetadata(sourceModels, outModels) {
             }
             const artifactRelative = pointer.artifact;
             const sourceArtifact = path.resolve(sourceModels, artifactRelative || "");
-            if (!artifactRelative || !pathInside(sourceModels, sourceArtifact) || !fs.existsSync(sourceArtifact)) {
+            if (!artifactRelative || !pathInside(sourceModels, sourceArtifact) || !isRegularFile(sourceArtifact)) {
                 throw new Error("active model pointer references a missing or unsafe artifact: " + variant.name);
+            }
+            if (manifest.artifact_sha256 && fileSha256(sourceArtifact) !== manifest.artifact_sha256) {
+                throw new Error("active model pointer artifact checksum does not match its manifest: " + variant.name);
             }
             writeJsonFile(
                 path.join(outModels, variant.pointer),
                 sanitizeExportMetadata(pointer),
             );
         }
+        const fallbackArtifact = path.join(sourceModels, variant.fallbackArtifact);
+        let fallbackHash = null;
+        const hashFallback = () => (fallbackHash ??= fileSha256(fallbackArtifact));
+        const integrity = pointer
+            ? { status: manifest.artifact_sha256 ? "verified" : "not_declared" }
+            : checkDefaultArtifact(variant.name, manifest, fallbackArtifact, hashFallback);
+        const identity = pointer
+            ? { artifact_id: pointer.artifact_id, source: "explicit" }
+            : artifactIdentityFromManifestBytes(fs.readFileSync(sourceManifest), {
+                sha256: (content) => crypto.createHash("sha256").update(content).digest("hex"),
+                artifactSha256: () => (isRegularFile(fallbackArtifact) ? hashFallback() : null),
+            });
+        console.log(
+            variant.name + ": " + (identity.artifact_id || "unverifiable") + " (" + identity.source + ")" +
+            (identity.reason ? " - " + identity.reason : "") +
+            (integrity.status === "unchecked" ? "; checksum not checked (" + integrity.issue + ")" : "")
+        );
         const destinationManifest = path.join(outModels, manifestRelative);
         ensureDir(path.dirname(destinationManifest));
         writeJsonFile(destinationManifest, sanitizeExportMetadata(manifest));
         active[variant.name] = {
             pointer: pointer || null,
-            artifact_id: pointer?.artifact_id || manifest.artifact_id || null,
+            artifact_id: identity.artifact_id,
+            artifact_id_source: identity.source,
+            ...(identity.reason ? { artifact_id_issue: identity.reason } : {}),
+            ...(pointerIssue ? { pointer_issue: pointerIssue } : {}),
+            artifact_integrity: integrity.status,
+            ...(integrity.issue ? { artifact_integrity_issue: integrity.issue } : {}),
             release_id: pointer?.release_id || manifest?.metadata?.release?.release_id || null,
             manifest: manifestRelative.replace(/\\/g, "/"),
             manifest_version: manifest.version || null,
         };
     }
-    return { schema_version: 1, variants: active };
+    return { schema_version: 1, variants: active, pointer_issues: pointerIssues };
 }
 
-function auditPredictionModelReleases(reportsDir, activeModels) {
+const SETTLED_MATCH_STATUSES = new Set(["finished", "postponed", "canceled"]);
+
+function historicalUnknownMatches(report, folderDate, referenceYmd) {
+    if (report.status !== "unfinished") return 0;
+    if (!isValidYmd(folderDate) || report.date !== folderDate || !(folderDate < referenceYmd)) return 0;
+    if (report.model_release?.status !== "consistent" || report.prediction_quality?.status !== "complete") return 0;
+    let unknown = 0;
+    for (const match of Array.isArray(report.matches) ? report.matches : []) {
+        if (match?.status === "unknown") {
+            unknown++;
+        } else if (!SETTLED_MATCH_STATUSES.has(match?.status)) {
+            return 0;
+        }
+    }
+    return unknown;
+}
+
+function auditPredictionModelReleases(reportsDir, activeModels, referenceYmd) {
     const audit = {
         schema_version: 1,
+        reference_date: referenceYmd,
         reports: 0,
         consistent: 0,
         mixed: [],
@@ -668,6 +772,9 @@ function auditPredictionModelReleases(reportsDir, activeModels) {
         mixed_unfinished: [],
         legacy: 0,
         stale_unfinished: [],
+        stale_unfinished_historical: [],
+        unverified_unfinished: [],
+        pointer_issues: activeModels?.pointer_issues || [],
         quality_complete: 0,
         quality_degraded: 0,
         quality_legacy: 0,
@@ -717,15 +824,45 @@ function auditPredictionModelReleases(reportsDir, activeModels) {
         if (report.status === "finished") continue;
 
         const staleVariants = [];
+        const missingReportId = [];
+        const unverifiableActiveId = [];
         for (const [variantName, state] of Object.entries(release.variants || {})) {
             const reportArtifactId = state?.artifact?.artifact_id;
             const activeArtifactId = activeModels?.variants?.[variantName]?.artifact_id;
-            if (reportArtifactId && activeArtifactId && reportArtifactId !== activeArtifactId) {
+            if (!reportArtifactId) {
+                missingReportId.push(variantName);
+            } else if (!activeArtifactId) {
+                unverifiableActiveId.push(variantName);
+            } else if (reportArtifactId !== activeArtifactId) {
                 staleVariants.push(variantName);
             }
         }
+        const unverifiedVariants = [...missingReportId, ...unverifiableActiveId];
+        if (unverifiedVariants.length > 0) {
+            audit.unverified_unfinished.push({
+                date: entry.name,
+                variants: unverifiedVariants,
+                missing_report_id: missingReportId,
+                unverifiable_active_id: unverifiableActiveId,
+            });
+        }
         if (staleVariants.length > 0) {
-            audit.stale_unfinished.push({ date: entry.name, variants: staleVariants });
+            const unknownMatches = unverifiedVariants.length === 0
+                ? historicalUnknownMatches(report, entry.name, referenceYmd)
+                : 0;
+            if (unknownMatches > 0) {
+                audit.stale_unfinished_historical.push({
+                    date: entry.name,
+                    variants: staleVariants,
+                    unknown_matches: unknownMatches,
+                });
+            } else {
+                audit.stale_unfinished.push({
+                    date: entry.name,
+                    variants: staleVariants,
+                    ...(unverifiedVariants.length > 0 ? { unverified_variants: unverifiedVariants } : {}),
+                });
+            }
         }
     }
     return audit;
@@ -899,6 +1036,7 @@ const activeModelReleases = copyActiveModelMetadata(SOURCE_MODELS, outModelsDir)
 const modelReleaseAudit = auditPredictionModelReleases(
     path.join(OUT_DIR, "reports"),
     activeModelReleases,
+    REPORT_REFERENCE_YMD,
 );
 console.log(
     "model contracts: " + modelReleaseAudit.consistent + " consistent, " +
@@ -915,11 +1053,39 @@ if (modelReleaseAudit.mixed_finished.length > 0) {
         modelReleaseAudit.mixed_finished.join(", ")
     );
 }
+if (modelReleaseAudit.stale_unfinished_historical.length > 0) {
+    console.warn(
+        "warning: past unfinished reports keep predictions from an inactive model while matches remain unknown: " +
+        modelReleaseAudit.stale_unfinished_historical
+            .map((item) => item.date + " (" + item.variants.join(", ") + "; unknown=" + item.unknown_matches + ")")
+            .join(", ")
+    );
+}
+if (modelReleaseAudit.pointer_issues.length > 0) {
+    console.warn(
+        "warning: active model pointer problems: " +
+        modelReleaseAudit.pointer_issues.map((item) => item.variant + " (" + item.issue + ")").join(", ")
+    );
+}
+if (modelReleaseAudit.unverified_unfinished.length > 0) {
+    console.warn(
+        "warning: active model IDs cannot be verified for unfinished reports: " +
+        modelReleaseAudit.unverified_unfinished
+            .map((item) => item.date + " (" + item.variants.join(", ") + ")")
+            .join(", ")
+    );
+}
 if (
     modelReleaseAudit.mixed_unfinished.length > 0 ||
     modelReleaseAudit.stale_unfinished.length > 0 ||
     modelReleaseAudit.degraded_unfinished.length > 0
 ) {
+    for (const item of modelReleaseAudit.stale_unfinished) {
+        console.error(
+            "stale unfinished report: " + item.date + " (" + item.variants.join(", ") +
+            (item.unverified_variants ? "; unverified: " + item.unverified_variants.join(", ") : "") + ")"
+        );
+    }
     throw new Error(
         "prediction model contract gate failed: mixed unfinished=" +
         modelReleaseAudit.mixed_unfinished.length +
