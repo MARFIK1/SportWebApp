@@ -50,7 +50,8 @@ from sofascore.card_settlement import (
 from sofascore.incidents import normalize_match_incidents
 from sofascore.lineups import normalize_match_lineups
 from sofascore.utils import (
-    extract_normal_time_score, is_finished_match, is_inactive_match, match_status, score_without_shootout,
+    confirm_start, extract_normal_time_score, is_finished_match, is_inactive_match, match_status,
+    newest_start_confirmation, score_without_shootout,
 )
 from sofascore.season_archive import sync_scheduled_matches_to_season_archives
 from sofascore.model_release import (
@@ -714,9 +715,10 @@ def _should_refresh_prematch_lineups(
 
 def _sync_match_start_timestamp(match: Dict, api_match: Dict) -> bool:
     start_timestamp = api_match.get('startTimestamp')
-    if start_timestamp in (None, '') or match.get('start_timestamp') == start_timestamp:
+    if start_timestamp in (None, ''):
         return False
     match['start_timestamp'] = start_timestamp
+    match['start_confirmation'] = confirm_start(start_timestamp)
     return True
 
 
@@ -931,6 +933,14 @@ def _dedupe_source_matches(matches: List[Dict]) -> List[Dict]:
     return list(by_key.values())
 
 
+def _use_start_confirmation(match: Dict, confirmation: Optional[Dict]) -> None:
+    if not confirmation:
+        return
+    match['start_confirmation'] = dict(confirmation)
+    match['start_timestamp'] = confirmation['start_timestamp']
+    match['start_time'] = datetime.fromtimestamp(confirmation['start_timestamp']).strftime('%H:%M')
+
+
 _SCORE_SPLIT_FIELDS = ('home_score_et', 'away_score_et', 'normal_time_score')
 
 
@@ -962,6 +972,7 @@ def _merge_source_match(existing: Optional[Dict], candidate: Dict) -> Dict:
     for key in ('total_corners', 'referee_name', 'start_time', 'start_timestamp', 'date', 'season'):
         if winner.get(key) in (None, '') and loser.get(key) not in (None, ''):
             winner[key] = loser[key]
+    _use_start_confirmation(winner, newest_start_confirmation(winner, loser))
     _copy_positive_odds(winner, loser, overwrite=False)
     if not winner.get('match_events') and loser.get('match_events'):
         winner['match_events'] = loser['match_events']
@@ -1048,6 +1059,7 @@ def _raw_match_to_match_data(match: Dict, comp_type: str, country: str, comp_nam
         'match_lineups_checked': bool(match.get('match_lineups_checked')),
         '_source_rank': source_rank,
     }
+    _use_start_confirmation(match_data, match.get('start_confirmation'))
     if source_path is not None:
         match_data['_source_path'] = str(source_path)
     _copy_positive_odds(match_data, match, overwrite=True)
@@ -4156,8 +4168,7 @@ def _apply_prediction_result_to_report_match(match_entry: Dict, result: Dict) ->
     source_season = _usable_source_season(source_match.get('season'))
     if source_season:
         match_entry['season'] = source_season
-    if source_match.get('start_timestamp') not in (None, ''):
-        match_entry['start_timestamp'] = source_match.get('start_timestamp')
+    _sync_report_kickoff(match_entry, source_match)
     if isinstance(source_match.get('match_lineups'), dict):
         match_entry['match_lineups'] = copy.deepcopy(source_match['match_lineups'])
         match_entry['match_lineups_collected'] = bool(
@@ -5530,9 +5541,23 @@ def _find_by_keys(index: Dict[str, Dict], keys: List[str]) -> Optional[Dict]:
 
 
 def _sync_report_kickoff(match_entry: Dict, source_match: Dict) -> None:
-    if source_match.get('start_timestamp') in (None, '', match_entry.get('start_timestamp')):
+    """Take the start confirmed for this match last.
+
+    Without a confirmation the start can only move earlier: that may leave a forecast out, but never lets a late one in.
+    """
+    start = source_match.get('start_timestamp')
+    saved_start = match_entry.get('start_timestamp')
+    saved = match_entry.get('start_confirmation')
+    confirmation = source_match.get('start_confirmation')
+    if confirmation:
+        if saved and confirmation['confirmed_at'] < saved['confirmed_at']:
+            return
+        match_entry['start_confirmation'] = dict(confirmation)
+    elif start in (None, '') or (saved_start not in (None, '') and (saved or start >= saved_start)):
         return
-    match_entry['start_timestamp'] = source_match['start_timestamp']
+    if start == saved_start:
+        return
+    match_entry['start_timestamp'] = start
     if source_match.get('start_time'):
         match_entry['start_time'] = source_match['start_time']
 
@@ -5691,6 +5716,7 @@ def create_report_from_results(results: List[Dict], target_date: str) -> Dict:
             'away_team': m['away'],
             'start_time': m.get('start_time', ''),
             'start_timestamp': m.get('start_timestamp'),
+            'start_confirmation': m.get('start_confirmation'),
             'status': report_status,
             'referee_name': m.get('referee_name'),
             'odds_availability': _source_match_odds_availability(m),
@@ -5838,6 +5864,7 @@ def update_report_with_results(
             'away_team': m['away'],
             'start_time': m.get('start_time', ''),
             'start_timestamp': m.get('start_timestamp'),
+            'start_confirmation': m.get('start_confirmation'),
             'status': report_status,
             'referee_name': m.get('referee_name'),
             'odds_availability': _source_match_odds_availability(m),

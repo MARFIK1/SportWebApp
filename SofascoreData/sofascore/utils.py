@@ -86,6 +86,16 @@ def score_without_shootout(score, penalties):
     return goals if score[0] != score[1] and goals[0] == goals[1] >= 0 else score
 
 
+def confirm_start(start_timestamp):
+    """Evidence that Sofascore itself gave this start for this match, so an older local copy cannot replace it."""
+    return {'start_timestamp': start_timestamp, 'confirmed_at': time.time()}
+
+
+def newest_start_confirmation(*matches):
+    confirmations = [match['start_confirmation'] for match in matches if match.get('start_confirmation')]
+    return max(confirmations, key=lambda confirmation: confirmation['confirmed_at'], default=None)
+
+
 def extract_match_data(match):
     status_type = normalize_match_status(match.get('status'))
     season = match.get('season')
@@ -129,6 +139,8 @@ def extract_match_data(match):
         data['home_score_pen'] = home_pen
         data['away_score_pen'] = away_pen
     data.update(extract_normal_time_score(match))
+    if data['start_timestamp'] not in (None, ''):
+        data['start_confirmation'] = confirm_start(data['start_timestamp'])
 
     return data
 
@@ -444,6 +456,10 @@ def _merge_missing_fields(target, source, include_primary_scores=True):
     for key in ('match_events', 'match_lineups'):
         if not merged.get(key) and source.get(key):
             merged[key] = source[key]
+
+    confirmation = newest_start_confirmation(target, source)
+    if confirmation:
+        merged['start_confirmation'] = confirmation
 
     return merged
 

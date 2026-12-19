@@ -13,7 +13,7 @@ from unittest.mock import patch
 
 import predict_today
 from sofascore.forecast_history import settle_prematch_result
-from sofascore.utils import extract_match_data
+from sofascore.utils import extract_match_data, merge_and_sort_matches
 
 
 SHARED = json.loads(
@@ -48,6 +48,14 @@ def expected_accuracy():
         for name, outcome in settled.items():
             outcomes.setdefault(name, []).append(outcome)
     return {name: stats(rows.count('correct'), len(rows)) for name, rows in outcomes.items()}
+
+
+def local_time(timestamp):
+    return datetime.fromtimestamp(timestamp).strftime('%H:%M')
+
+
+def confirmed(start_timestamp, at=KICKOFF + 4 * 3600):
+    return {'start_timestamp': start_timestamp, 'confirmed_at': at}
 
 
 def forecast_result(**match):
@@ -126,10 +134,12 @@ class ReportFlowTests(unittest.TestCase):
         report = predict_today.create_report_from_results([result], FLOW_DATE)
         predict_today.save_report(report, FLOW_DATE, fresh_results=[result])
 
-    def update(self, source_match, source_ok=True):
+    def update(self, source_match, source_ok=True, matched_count=1):
         with (
             patch.object(sys, 'argv', ['predict_today.py', FLOW_DATE, '--update', '--ignore-cooldown']),
-            patch.object(predict_today, 'update_match_results', return_value={'source_ok': source_ok}),
+            patch.object(predict_today, 'update_match_results', return_value={
+                'source_ok': source_ok, 'matched_count': matched_count if source_ok else 0,
+            }),
             patch.object(predict_today, 'find_matches_for_date', return_value=[source_match]),
         ):
             predict_today.main()
@@ -248,7 +258,9 @@ class ReportFlowTests(unittest.TestCase):
             (KICKOFF - 2 * 3600, {}, {'late_record': 1}),
             (KICKOFF + 2 * 3600, {'XGBoost': stats(1, 1), 'consensus': stats(1, 1)}, {}),
         ):
-            finished = forecast_result(status='finished', result='H', score='2-0', start_timestamp=start, start_time='14:00')
+            finished = forecast_result(
+                status='finished', result='H', score='2-0', start_timestamp=start, start_time='14:00',
+                start_confirmation=confirmed(start))
             for name, settle in (('update', self.update), ('new results', self.add_results)):
                 with self.subTest(name, start=start):
                     self.clock.return_value = KICKOFF - 3600
@@ -261,6 +273,59 @@ class ReportFlowTests(unittest.TestCase):
                     self.assertEqual(report['summary']['accuracy_skipped'], skipped)
                     for path in self.directory.rglob('predictions_*.json'):
                         path.unlink()
+
+    def test_unconfirmed_older_data_fills_gaps_but_does_not_move_the_start_back(self):
+        early = {'start_timestamp': KICKOFF - 7200, 'start_time': '14:00'}
+        gaps = {
+            'corners': ({'total_corners': 8}, 'actual_corners', 8),
+            'cards': ({'total_cards': 4}, 'actual_cards', 4),
+            'score': ({'score': '3-0'}, 'actual_score', '3-0'),
+        }
+        runs = {
+            'blocked': lambda match: self.update(match, source_ok=False),
+            'nothing matched': lambda match: self.update(match, matched_count=0),
+            'another match confirmed': lambda match: self.update(match, matched_count=1),
+            'new results': self.add_results,
+        }
+        for proof in ({}, {'start_confirmation': confirmed(KICKOFF - 7200)}):
+            for run, refresh in runs.items():
+                for gap, (fields, key, value) in gaps.items():
+                    with self.subTest(gap, run=run, confirmed=bool(proof)):
+                        for path in self.directory.rglob('predictions_*.json'):
+                            path.unlink()
+                        self.clock.return_value = KICKOFF - 3600
+                        self.save(forecast_result())
+                        self.clock.return_value = KICKOFF + 8 * 3600
+                        finished = {'status': 'finished', 'result': 'H', 'score': '2-0'}
+                        reports = [self.update(forecast_result(**finished, **early, **proof)['match'])]
+                        stale = forecast_result(**{**finished, **fields})['match']
+                        self.assertEqual((stale['start_timestamp'], stale['start_time']), (KICKOFF, '16:00'))
+                        reports.append(refresh(stale))
+                        self.assertEqual(reports[-1]['matches'][0][key], value)
+                        reports.append(self.update(stale, matched_count=0))
+                        for report in reports:
+                            self.assertEqual({k: report['matches'][0][k] for k in early}, early)
+                            self.assertEqual(report['summary']['model_accuracy'], {})
+                            self.assertEqual(report['summary']['accuracy_skipped'], {'late_record': 1})
+
+    def test_only_a_newer_confirmation_moves_a_confirmed_start(self):
+        def finished(start, start_time, proof):
+            return forecast_result(
+                status='finished', result='H', score='2-0', start_timestamp=start, start_time=start_time, **proof)['match']
+
+        self.save(forecast_result())
+        self.clock.return_value = KICKOFF + 8 * 3600
+        moved = finished(KICKOFF + 7200, '18:00', {'start_confirmation': confirmed(KICKOFF + 7200, at=KICKOFF)})
+        for source, start in (
+            (moved, KICKOFF + 7200),
+            (finished(KICKOFF - 7200, '14:00', {}), KICKOFF + 7200),
+            (finished(KICKOFF - 7200, '14:00', {'start_confirmation': confirmed(KICKOFF - 7200, at=KICKOFF - 60)}), KICKOFF + 7200),
+            (finished(KICKOFF - 7200, '14:00', {'start_confirmation': confirmed(KICKOFF - 7200, at=KICKOFF + 60)}), KICKOFF - 7200),
+            (finished(KICKOFF, '16:00', {'start_confirmation': confirmed(KICKOFF, at=KICKOFF + 120)}), KICKOFF),
+        ):
+            report = self.update(source)
+            self.assertEqual(report['matches'][0]['start_timestamp'], start)
+            self.assertEqual(report['summary']['accuracy_skipped'], {'late_record': 1} if start < KICKOFF else {})
 
     def add_results(self, source_match):
         result = {**forecast_result(), 'match': source_match}
@@ -376,6 +441,68 @@ class RawEventFlowTests(unittest.TestCase):
                     self.assertEqual(report['matches'][0]['start_timestamp'], KICKOFF + moved_by)
                     self.assertEqual(report['summary']['accuracy_skipped'], skipped)
                     self.assertEqual('consensus' in report['summary']['model_accuracy'], not skipped)
+
+    def raw_matches(self):
+        return {path: json.loads(path.read_text(encoding='utf-8')) for path in self.data.rglob('*.json')}
+
+    def test_a_stale_raw_copy_does_not_undo_the_start_confirmed_by_the_event(self):
+        score = {'homeScore': {'display': 2}, 'awayScore': {'display': 0}}
+        other = {
+            **self.event('finished', score), 'id': 18,
+            'homeTeam': {'id': 3, 'name': 'Third'}, 'awayTeam': {'id': 4, 'name': 'Fourth'},
+        }
+        stale = {
+            'event_id': 17, 'date': FLOW_DATE, 'time': '16:00', 'start_timestamp': KICKOFF, 'status': 'finished',
+            'home_team_id': 1, 'home_team': 'Home', 'away_team_id': 2, 'away_team': 'Away', 'home_score': 2, 'away_score': 0,
+            'home_cornerkicks': 5, 'away_cornerkicks': 3,
+        }
+        for keep_confirmed_copy in (True, False):
+            with self.subTest(keep_confirmed_copy=keep_confirmed_copy), self.saved_before_kickoff('HOME'):
+                self.update({**self.event('finished', score), 'startTimestamp': int(KICKOFF) - 7200})
+                [path] = (path for path in self.raw_matches() if path.parent.name == 'upcoming')
+                current = json.loads(path.read_text(encoding='utf-8'))
+                if not keep_confirmed_copy:
+                    current['matches'] = []
+                current['matches'].append(extract_match_data({**other, 'status': {'type': 'notstarted'}}))
+                path.write_text(json.dumps(current), encoding='utf-8')
+                archive = path.parent.parent / 'premier_league_26_27.json'
+                archive.write_text(json.dumps({'metadata': {}, 'matches': [stale]}), encoding='utf-8')
+
+                with patch.object(predict_today, '_fetch_direct_event_fallbacks', return_value=[]):
+                    self.update(other)
+                report = predict_today.load_existing_report(FLOW_DATE)
+
+                match = next(row for row in report['matches'] if row['event_id'] == 17)
+                self.assertEqual(match['actual_corners'], 8)
+                self.assertEqual((match['start_timestamp'], match['start_time']), (KICKOFF - 7200, local_time(KICKOFF - 7200)))
+                self.assertEqual(report['summary']['accuracy_skipped'], {'late_record': 1})
+
+    def test_every_answer_about_the_match_renews_the_confirmation(self):
+        match = {'event_id': 17, 'date': FLOW_DATE, 'time': '16:00', 'start_timestamp': KICKOFF}
+        with patch('time.time', side_effect=[100, 200]):
+            for at in (100, 200):
+                self.assertTrue(predict_today._sync_match_schedule(match, {'id': 17, 'startTimestamp': KICKOFF}))
+                self.assertEqual(match['start_confirmation'], confirmed(KICKOFF, at))
+        self.assertFalse(predict_today._sync_match_schedule(match, {'id': 17}))
+        self.assertEqual(match['start_confirmation'], confirmed(KICKOFF, 200))
+
+    def test_merging_raw_copies_keeps_the_newest_confirmation(self):
+        def row(start, at, status):
+            return {'event_id': 17, 'date': FLOW_DATE, 'status': status, 'start_timestamp': start,
+                    **({'start_confirmation': confirmed(start, at)} if at else {})}
+
+        newest = row(KICKOFF - 7200, 200, 'upcoming')
+        for copy_ in (row(KICKOFF, None, 'finished'), row(KICKOFF, 100, 'finished'), row(KICKOFF, 100, 'upcoming')):
+            for pair in ((newest, copy_), (copy_, newest)):
+                with self.subTest(pair=pair):
+                    [merged] = merge_and_sort_matches([pair[0]], [pair[1]])
+                    converted = [predict_today._raw_match_to_match_data(item, 'league', 'england', 'premier_league') for item in pair]
+                    for source in (
+                        predict_today._raw_match_to_match_data(merged, 'league', 'england', 'premier_league'),
+                        predict_today._merge_source_match(*converted),
+                    ):
+                        self.assertEqual(source['start_timestamp'], KICKOFF - 7200)
+                        self.assertEqual(source['start_confirmation'], confirmed(KICKOFF - 7200, 200))
 
     def test_a_richer_copy_of_the_same_match_keeps_its_extra_time(self):
         raw = extract_match_data(self.event('finished', {
