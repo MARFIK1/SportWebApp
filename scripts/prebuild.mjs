@@ -52,6 +52,7 @@ const MATCH_FIELDS = new Set([
     "event_id", "home_team", "away_team", "home_team_id", "away_team_id",
     "home_score", "away_score", "home_score_ht", "away_score_ht",
     "home_score_pen", "away_score_pen", "home_score_et", "away_score_et",
+    "home_score_normaltime", "away_score_normaltime",
     "status", "date", "time", "round", "season", "source_competition",
     "odds_home_win", "odds_draw", "odds_away_win",
     "odds_home_prob", "odds_draw_prob", "odds_away_prob", "odds_overround",

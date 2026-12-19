@@ -67,6 +67,8 @@ The accuracy shown in the app, written to `summary.model_accuracy` and exported 
 - the latest such record contains a 1X2 pick,
 - the score after 90 minutes is known.
 
+Extra time and shootouts do not count: a 2-1 win with an extra-time goal is a draw after 90 minutes. If extra time was played and its goals are missing or do not add up with the final score, the match is left out.
+
 Other finished matches are left out of both hits and total; `summary.accuracy_skipped` gives the reason (`no_record`, `late_record`, `unverified_record`, `no_pick`, `no_score_90`). These counts describe the consensus. A single model is counted only in matches where that same latest record holds its pick, so models can have fewer matches than the consensus.
 
 ## Prediction Outputs

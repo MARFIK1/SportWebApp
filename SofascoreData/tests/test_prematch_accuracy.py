@@ -3,15 +3,17 @@ import json
 import sys
 import unittest
 from collections import Counter
-from contextlib import redirect_stdout
+from contextlib import contextmanager, redirect_stdout
 from datetime import datetime, timezone
 from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import predict_today
 from sofascore.forecast_history import settle_prematch_result
+from sofascore.utils import extract_match_data
 
 
 SHARED = json.loads(
@@ -228,6 +230,168 @@ class ReportFlowTests(unittest.TestCase):
 
         self.assertEqual(stopped.exception.code, 1)
         self.assertEqual(path.read_bytes(), before)
+
+    def test_a_moved_start_alone_is_not_a_result_confirmed_during_a_block(self):
+        finished = forecast_result(status='finished', result='H', score='2-0')
+        self.save(finished)
+        path = self.directory / FLOW_DATE / 'predictions_finished.json'
+        before = path.read_bytes()
+
+        with self.assertRaises(SystemExit) as stopped:
+            self.update({**finished['match'], 'start_timestamp': KICKOFF - 7200}, source_ok=False)
+
+        self.assertEqual(stopped.exception.code, 1)
+        self.assertEqual(path.read_bytes(), before)
+
+    def test_a_match_brought_forward_does_not_count_a_forecast_saved_after_the_real_start(self):
+        for start, accuracy, skipped in (
+            (KICKOFF - 2 * 3600, {}, {'late_record': 1}),
+            (KICKOFF + 2 * 3600, {'XGBoost': stats(1, 1), 'consensus': stats(1, 1)}, {}),
+        ):
+            finished = forecast_result(status='finished', result='H', score='2-0', start_timestamp=start, start_time='14:00')
+            for name, settle in (('update', self.update), ('new results', self.add_results)):
+                with self.subTest(name, start=start):
+                    self.clock.return_value = KICKOFF - 3600
+                    self.save(forecast_result())
+                    self.clock.return_value = KICKOFF + 8 * 3600
+                    report = settle(finished['match'])
+                    self.assertEqual(report['matches'][0]['start_timestamp'], start)
+                    self.assertEqual(report['matches'][0]['start_time'], '14:00')
+                    self.assertEqual(report['summary']['model_accuracy'], accuracy)
+                    self.assertEqual(report['summary']['accuracy_skipped'], skipped)
+                    for path in self.directory.rglob('predictions_*.json'):
+                        path.unlink()
+
+    def add_results(self, source_match):
+        result = {**forecast_result(), 'match': source_match}
+        report = predict_today.update_report_with_results(predict_today.load_existing_report(FLOW_DATE), [result])
+        predict_today.save_report(report, FLOW_DATE)
+        return predict_today.load_existing_report(FLOW_DATE)
+
+    def test_a_corrected_score_does_not_keep_the_old_extra_time_split(self):
+        self.save(forecast_result())
+        self.clock.return_value = KICKOFF + 8 * 3600
+        finished = forecast_result(
+            status='finished', result='H', score='2-1', home_score_et=1, away_score_et=0, normal_time_score='1-1')['match']
+        self.assertEqual(self.update(finished)['summary']['model_accuracy']['consensus'], stats(0, 1))
+
+        same_score = forecast_result(status='finished', result='H', score='2-1')['match']
+        self.assertEqual(self.update(same_score)['summary']['model_accuracy']['consensus'], stats(0, 1))
+        corrected = forecast_result(status='finished', result='H', score='3-1')['match']
+        self.assertEqual(self.update(corrected)['summary']['model_accuracy']['consensus'], stats(1, 1))
+
+
+class RawEventFlowTests(unittest.TestCase):
+    SPLIT_FIELDS = ('home_score_et', 'away_score_et', 'actual_normal_time_score')
+
+    def event(self, status, score=None):
+        return {
+            'id': 17, 'startTimestamp': int(KICKOFF), 'status': {'type': status},
+            'season': {'name': 'Scheduled ' + FLOW_DATE},
+            'homeTeam': {'id': 1, 'name': 'Home'}, 'awayTeam': {'id': 2, 'name': 'Away'},
+            **copy.deepcopy(score or {'homeScore': {}, 'awayScore': {}}),
+        }
+
+    def write_raw(self, event):
+        path = self.data / 'league' / 'england' / 'premier_league' / 'raw' / 'upcoming' / f'upcoming_scheduled_{FLOW_DATE}.json'
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({
+            'metadata': {'season': 'Scheduled ' + FLOW_DATE}, 'matches': [extract_match_data(event)], 'features': [],
+        }), encoding='utf-8')
+
+    def forecast(self, pick):
+        [match] = predict_today.find_matches_for_date(FLOW_DATE)
+        result = {**forecast_result(), 'match': match}
+        result['prediction_variants']['without_odds']['predictions']['consensus']['prediction'] = pick
+        report = predict_today.create_report_from_results([result], FLOW_DATE)
+        predict_today.save_report(report, FLOW_DATE, fresh_results=[result])
+
+    def update(self, event):
+        scraper = SimpleNamespace(
+            get_match_lineups=lambda _id: None, get_match_incidents=lambda _id: None,
+            get_match_statistics=lambda _id: None, get_event_details=lambda _id: event,
+        )
+        events = ({('league', 'england', 'premier_league'): [event]}, 1)
+        with (
+            patch.object(sys, 'argv', ['predict_today.py', FLOW_DATE, '--update', '--ignore-cooldown']),
+            patch.object(predict_today, '_fetch_tournament_scheduled_events_by_comp', return_value=events),
+            patch.object(predict_today, 'update_match_results', lambda date: predict_today._update_results_from_scheduled_events(
+                scraper, date, self.data, {'league': {}})),
+        ):
+            predict_today.main()
+
+    def finish_by_update(self, event):
+        self.update(event)
+
+    def finish_by_new_report(self, event):
+        self.write_raw(event)
+        [match] = predict_today.find_matches_for_date(FLOW_DATE)
+        report = predict_today.create_report_from_results([{**forecast_result(), 'match': match}], FLOW_DATE)
+        predict_today.save_report(report, FLOW_DATE)
+
+    @contextmanager
+    def saved_before_kickoff(self, pick):
+        with TemporaryDirectory() as directory:
+            self.data = Path(directory) / 'data'
+            with (
+                patch.object(predict_today, 'DATA_DIR', self.data),
+                patch.object(predict_today, 'REPORTS_DIR', Path(directory) / 'reports'),
+                patch.object(predict_today, '_report_match_included_in_daily', lambda _match: True),
+                patch.object(predict_today, 'refresh_loaded_report_odds_variants', lambda *_args, **_kwargs: 0),
+                patch('time.time', return_value=KICKOFF - 3600) as clock,
+                patch('time.sleep'),
+                redirect_stdout(StringIO()),
+            ):
+                self.write_raw(self.event('notstarted'))
+                self.forecast(pick)
+                clock.return_value = KICKOFF + 8 * 3600
+                yield
+
+    def test_raw_score_reaches_the_report_and_is_settled_after_90_minutes(self):
+        for case in (case for case in SHARED['cases'] if 'raw' in case):
+            pick = case['match']['prematch_forecasts']['before_lineups']['markets']['result']['prediction']
+            expected = {
+                **dict.fromkeys(self.SPLIT_FIELDS),
+                **{key: value for key, value in case['match'].items() if key != 'prematch_forecasts'},
+            }
+            for finish in (self.finish_by_update, self.finish_by_new_report):
+                with self.subTest(case['name'], path=finish.__name__), self.saved_before_kickoff(pick):
+                    finish(self.event('finished', case['raw']))
+                    report = predict_today.load_existing_report(FLOW_DATE)
+
+                    [match] = report['matches']
+                    self.assertEqual({key: match.get(key) for key in expected}, expected)
+                    outcomes, reason = settle_prematch_result(match)
+                    self.assertEqual((outcomes.get('consensus'), reason), (case['outcome'], case['skip_reason']))
+                    self.assertEqual(report['summary']['accuracy_skipped'], {reason: 1} if reason else {})
+
+    def test_an_earlier_start_in_the_raw_event_makes_the_saved_forecast_late(self):
+        score = {'homeScore': {'display': 2}, 'awayScore': {'display': 0}}
+        for finish in (self.finish_by_update, self.finish_by_new_report):
+            for moved_by, skipped in ((-2 * 3600, {'late_record': 1}), (-1800, {}), (2 * 3600, {})):
+                with self.subTest(path=finish.__name__, moved_by=moved_by), self.saved_before_kickoff('HOME'):
+                    finish({**self.event('finished', score), 'startTimestamp': int(KICKOFF) + moved_by})
+                    report = predict_today.load_existing_report(FLOW_DATE)
+
+                    self.assertEqual(report['matches'][0]['start_timestamp'], KICKOFF + moved_by)
+                    self.assertEqual(report['summary']['accuracy_skipped'], skipped)
+                    self.assertEqual('consensus' in report['summary']['model_accuracy'], not skipped)
+
+    def test_a_richer_copy_of_the_same_match_keeps_its_extra_time(self):
+        raw = extract_match_data(self.event('finished', {
+            'homeScore': {'display': 2, 'normaltime': 1, 'overtime': 1}, 'awayScore': {'display': 1, 'normaltime': 1, 'overtime': 0},
+        }))
+        rich = predict_today._raw_match_to_match_data(raw, 'league', 'england', 'premier_league', source_rank=1)
+        bare = {'event_id': 17, 'date': raw['date'], 'status': 'finished', 'home_score': 2, 'away_score': 1}
+        poor = predict_today._raw_match_to_match_data(bare, 'league', 'england', 'premier_league', source_rank=2)
+        other = predict_today._raw_match_to_match_data({**bare, 'home_score': 3}, 'league', 'england', 'premier_league', source_rank=2)
+
+        def split(match):
+            fields = predict_today._actual_fields_from_match(match)
+            return [fields.get(key) for key in self.SPLIT_FIELDS]
+
+        self.assertEqual(split(predict_today._merge_source_match(rich, poor)), [1, 0, '1-1'])
+        self.assertEqual(split(predict_today._merge_source_match(rich, other)), [None, None, None])
 
 
 if __name__ == '__main__':

@@ -7,13 +7,14 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .utils import is_finished_match, match_status
+from .utils import is_finished_match, match_status, score_without_shootout
 
 
 STAGES = ("before_lineups", "confirmed_lineups")
 MARKETS = ("result", "btts", "total_goals")
 
-# The same rules are in app/match/[id]/prematchSummary.ts and scripts/lib/prematch-accuracy.cjs.
+# The same rules are in app/match/[id]/prematchSummary.ts, app/util/predictions/matchResult.ts and
+# scripts/lib/prematch-accuracy.cjs.
 # tests/fixtures/prematch_accuracy_cases.json checks all three.
 _INSTANT = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3}|\.\d{6})?(?:Z|[+-]\d{2}:\d{2})")
 _SCORE = re.compile(r"\s*(\d+)\s*[-:]\s*(\d+)\s*")
@@ -65,15 +66,19 @@ def _score_pair(value):
 
 def _score_after_90(match, score):
     penalties = _score_pair(match.get("actual_penalty_score"))
-    if penalties and any(penalties) and score[0] >= penalties[0] and score[1] >= penalties[1]:
-        score = (score[0] - penalties[0], score[1] - penalties[1])
+    if penalties:
+        score = score_without_shootout(score, penalties)
+    extra_time_fields = [match.get(key) for key in ("actual_extra_time_score", "home_score_et", "away_score_et")]
+    extra_time = _score_pair(extra_time_fields[0]) or _score_pair("{}-{}".format(*extra_time_fields[1:]))
     normal_time = _score_pair(match.get("actual_normal_time_score"))
     if normal_time:
-        return normal_time
-    extra_time = _score_pair(match.get("actual_extra_time_score"))
+        later_goals = (score[0] - normal_time[0], score[1] - normal_time[1])
+        return normal_time if min(later_goals) >= 0 and extra_time in (None, later_goals) else None
     if extra_time:
         score = (score[0] - extra_time[0], score[1] - extra_time[1])
         return score if min(score) >= 0 else None
+    if any(value not in (None, "") for value in extra_time_fields):
+        return None
     if match.get("decided_by_penalties") or (penalties and penalties[0] != penalties[1]):
         return None
     return score

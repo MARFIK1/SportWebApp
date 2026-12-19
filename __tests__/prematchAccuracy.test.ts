@@ -15,7 +15,10 @@ import {
     summarizeAccuracySkips,
 } from "@/app/util/data/predictionService";
 import { consensusSkipReason, settleConsensusResult, settleSavedResultPicks, type AccuracySkipReason } from "@/app/util/predictions/marketSettlement";
+import { formatScorePair, resolveSofascoreMatchResult, resultFromScorePair, scoreAfter90 } from "@/app/util/predictions/matchResult";
 import type { PredictionMatch, PredictionReport } from "@/types/predictions";
+import type { SofascoreMatch } from "@/types/sofascore";
+import rawPrematchAccuracy from "../scripts/lib/prematch-accuracy.cjs";
 
 jest.mock("@/app/util/i18n/getLocale", () => ({ getServerT: async () => (key: string) => key }));
 jest.mock("@/app/util/data/dataService", () => ({ buildMatchLookupMaps: () => ({ teamIds: {} }) }));
@@ -29,9 +32,13 @@ interface SharedCase {
     outcome: "correct" | "incorrect" | null;
     skip_reason: AccuracySkipReason | null;
     models?: Record<string, "correct" | "incorrect">;
+    raw?: Record<"homeScore" | "awayScore", Record<string, number>>;
     match: Record<string, unknown>;
 }
 
+const { dayAccuracy } = rawPrematchAccuracy as unknown as {
+    dayAccuracy: (matches: unknown[]) => { models: Record<string, Record<string, number>>; skipped: Record<string, number> };
+};
 const ROOT = process.cwd();
 const shared: {
     date: string;
@@ -155,6 +162,45 @@ describe("accuracy of forecasts saved before kickoff", () => {
         const picks = Object.entries(settleSavedResultPicks(match)).filter(([name]) => name !== "consensus");
         expect(Object.fromEntries(picks.map(([name, pick]) => [name, pick.correct ? "correct" : "incorrect"])))
             .toEqual(item.models ?? {});
+
+        const prebuild = dayAccuracy([entry(item, index)]);
+        expect(prebuild.skipped).toEqual(item.skip_reason ? { [item.skip_reason]: 1 } : {});
+        expect(prebuild.models.consensus?.[item.outcome ?? "total"]).toBe(item.outcome ? 1 : undefined);
+    });
+
+    it.each(shared.cases.filter((item) => item.raw).map((item) => [item.name, item] as const))(
+        "match page reads the same 90-minute score from the source record: %s",
+        (_name, item) => {
+            const pair = (score: unknown) => String(score ?? "").split("-").map((goals) => goals === "" ? null : Number(goals));
+            const [home_score, away_score] = pair(item.match.actual_score);
+            const [home_score_pen, away_score_pen = null] = pair(item.match.actual_penalty_score);
+            const [home_score_normaltime, away_score_normaltime = null] = pair(item.match.actual_normal_time_score);
+            const { home_score_et, away_score_et } = item.match;
+            const source = {
+                status: "finished", home_score, away_score, home_score_pen, away_score_pen,
+                home_score_normaltime, away_score_normaltime, home_score_et, away_score_et,
+            } as unknown as SofascoreMatch;
+
+            const state = resolveSofascoreMatchResult(source, null);
+            const actual = resultFromScorePair(scoreAfter90(state, state.regularScore));
+            const forecasts = item.match.prematch_forecasts as PredictionMatch["prematch_forecasts"];
+            const pick = forecasts?.before_lineups?.markets.result?.prediction;
+            expect(actual === null ? null : actual === pick ? "correct" : "incorrect").toBe(item.outcome);
+            expect(formatScorePair(state.regularScore!)).toBe(item.match.actual_score);
+        },
+    );
+
+    it("match page takes the 90-minute score from the same source as the final score", () => {
+        const source = (status: string, home_score: number) =>
+            ({ status, home_score, away_score: 1, home_score_normaltime: home_score, away_score_normaltime: 1 }) as unknown as SofascoreMatch;
+        const older = {
+            ...shared.defaults, actual_score: "2-1", actual_normal_time_score: "2-1",
+        } as unknown as PredictionMatch;
+
+        expect(resolveSofascoreMatchResult(source("finished", 3), older))
+            .toMatchObject({ regularScore: { home: 3, away: 1 }, normalTimeScore: { home: 3, away: 1 }, wentToExtraTime: false });
+        expect(resolveSofascoreMatchResult(source("inprogress", 1), older))
+            .toMatchObject({ regularScore: { home: 2, away: 1 }, normalTimeScore: { home: 2, away: 1 }, wentToExtraTime: false });
     });
 
     it("gives the same totals and reasons live, in the snapshot and in the day view", () => {

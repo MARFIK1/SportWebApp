@@ -12,6 +12,8 @@ const COMPLETENESS_FIELDS: Array<keyof SofascoreMatch> = [
     "away_score_ht",
     "home_score_et",
     "away_score_et",
+    "home_score_normaltime",
+    "away_score_normaltime",
     "home_score_pen",
     "away_score_pen",
     "home_expectedgoals",
@@ -41,6 +43,8 @@ function normalizeMatch(match: SofascoreMatch): SofascoreMatch {
         away_score_ht: null,
         home_score_et: null,
         away_score_et: null,
+        home_score_normaltime: null,
+        away_score_normaltime: null,
         home_score_pen: null,
         away_score_pen: null,
     };

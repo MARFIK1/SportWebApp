@@ -1,4 +1,5 @@
-// The same rules are in app/match/[id]/prematchSummary.ts and SofascoreData/sofascore/forecast_history.py.
+// The same rules are in app/match/[id]/prematchSummary.ts, app/util/predictions/matchResult.ts and
+// SofascoreData/sofascore/forecast_history.py.
 // SofascoreData/tests/fixtures/prematch_accuracy_cases.json checks all three.
 const STAGES = ["before_lineups", "confirmed_lineups"];
 const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3}|\.\d{6})?(?:Z|[+-]\d{2}:\d{2})$/;
@@ -22,20 +23,32 @@ function scorePair(value) {
     return match ? [Number(match[1]), Number(match[2])] : null;
 }
 
+const subtract = (score, goals) => [score[0] - goals[0], score[1] - goals[1]];
+const isScore = (score) => Math.min(...score) >= 0;
+
+// A shootout never ends level, so only an uneven score can include it, and the goals left must be level.
+function withoutShootout(score, penalties) {
+    const goals = subtract(score, penalties);
+    return score[0] !== score[1] && goals[0] === goals[1] && isScore(goals) ? goals : score;
+}
+
 function scoreAfter90(match, finalScore) {
-    let [home, away] = finalScore;
     const penalties = scorePair(match.actual_penalty_score);
-    if (penalties && home >= penalties[0] && away >= penalties[1]) {
-        home -= penalties[0];
-        away -= penalties[1];
-    }
+    const score = penalties ? withoutShootout(finalScore, penalties) : finalScore;
+    const extraTimeFields = [match.actual_extra_time_score, match.home_score_et, match.away_score_et];
+    const extraTime = scorePair(extraTimeFields[0]) ?? scorePair(`${extraTimeFields[1]}-${extraTimeFields[2]}`);
     const normalTime = scorePair(match.actual_normal_time_score);
-    if (normalTime) return normalTime;
-    const extraTime = scorePair(match.actual_extra_time_score);
-    if (extraTime) {
-        return home >= extraTime[0] && away >= extraTime[1] ? [home - extraTime[0], away - extraTime[1]] : null;
+    if (normalTime) {
+        const laterGoals = subtract(score, normalTime);
+        const matches = !extraTime || (laterGoals[0] === extraTime[0] && laterGoals[1] === extraTime[1]);
+        return isScore(laterGoals) && matches ? normalTime : null;
     }
-    return match.decided_by_penalties || (penalties && penalties[0] !== penalties[1]) ? null : [home, away];
+    if (extraTime) {
+        const goals = subtract(score, extraTime);
+        return isScore(goals) ? goals : null;
+    }
+    if (extraTimeFields.some((value) => value != null && value !== "")) return null;
+    return match.decided_by_penalties || (penalties && penalties[0] !== penalties[1]) ? null : score;
 }
 
 // skipReason says why the consensus was not counted; a model without a saved pick is left out of outcomes.

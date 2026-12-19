@@ -23,6 +23,8 @@ _MATCH_SCORE_FIELDS = (
     'away_score_ht',
     'home_score_et',
     'away_score_et',
+    'home_score_normaltime',
+    'away_score_normaltime',
     'home_score_pen',
     'away_score_pen',
     'result',
@@ -63,6 +65,25 @@ def _first_score_value(score_obj, keys):
         if value is not None:
             return value
     return None
+
+
+def extract_normal_time_score(event):
+    home, away = (
+        _first_score_value(event.get(key), ['normaltime', 'normalTime', 'regularTime'])
+        for key in ('homeScore', 'awayScore')
+    )
+    if home is None or away is None:
+        return {}
+    return {'home_score_normaltime': home, 'away_score_normaltime': away}
+
+
+def score_without_shootout(score, penalties):
+    """Take the shootout out of a score that includes it.
+
+    A shootout never ends level, so only an uneven score can include it, and the goals left must be level.
+    """
+    goals = (score[0] - penalties[0], score[1] - penalties[1])
+    return goals if score[0] != score[1] and goals[0] == goals[1] >= 0 else score
 
 
 def extract_match_data(match):
@@ -107,6 +128,7 @@ def extract_match_data(match):
     if home_pen is not None or away_pen is not None:
         data['home_score_pen'] = home_pen
         data['away_score_pen'] = away_pen
+    data.update(extract_normal_time_score(match))
 
     return data
 

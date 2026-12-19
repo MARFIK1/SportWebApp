@@ -49,7 +49,9 @@ from sofascore.card_settlement import (
 )
 from sofascore.incidents import normalize_match_incidents
 from sofascore.lineups import normalize_match_lineups
-from sofascore.utils import is_finished_match, is_inactive_match, match_status
+from sofascore.utils import (
+    extract_normal_time_score, is_finished_match, is_inactive_match, match_status, score_without_shootout,
+)
 from sofascore.season_archive import sync_scheduled_matches_to_season_archives
 from sofascore.model_release import (
     PREDICTION_CONTRACT_SCHEMA_VERSION,
@@ -469,15 +471,9 @@ def _base_score_pair(match: Dict):
     home_score, away_score = _raw_score_pair(match)
     home_pen, away_pen = _penalty_score_pair(match)
 
-    if (
-        home_score is not None and away_score is not None and
-        home_pen is not None and away_pen is not None and
-        (home_pen != 0 or away_pen != 0) and
-        home_score >= home_pen and away_score >= away_pen
-    ):
-        return home_score - home_pen, away_score - away_pen
-
-    return home_score, away_score
+    if None in (home_score, away_score, home_pen, away_pen):
+        return home_score, away_score
+    return score_without_shootout((home_score, away_score), (home_pen, away_pen))
 
 
 def _match_decided_by_penalties(match: Dict) -> bool:
@@ -552,6 +548,7 @@ def _apply_api_score_fields(match: Dict, api_match: Dict) -> bool:
         match['home_score_et'] = home_et
     if away_et is not None:
         match['away_score_et'] = away_et
+    match.update(extract_normal_time_score(api_match))
 
     home_pen = _first_score_value(home_score_obj, ['penalties', 'penalty', 'penaltyScore', 'shootout', 'penaltyShootout'])
     away_pen = _first_score_value(away_score_obj, ['penalties', 'penalty', 'penaltyScore', 'shootout', 'penaltyShootout'])
@@ -934,6 +931,9 @@ def _dedupe_source_matches(matches: List[Dict]) -> List[Dict]:
     return list(by_key.values())
 
 
+_SCORE_SPLIT_FIELDS = ('home_score_et', 'away_score_et', 'normal_time_score')
+
+
 def _merge_source_match(existing: Optional[Dict], candidate: Dict) -> Dict:
     if existing is None:
         winner = dict(candidate)
@@ -957,6 +957,8 @@ def _merge_source_match(existing: Optional[Dict], candidate: Dict) -> Dict:
         winner['total_cards'] = loser['total_cards']
         winner[CARD_PROFILE_FIELD] = card_profile(loser.get(CARD_PROFILE_FIELD))
         winner['card_totals_by_profile'] = copy.deepcopy(loser.get('card_totals_by_profile', {}))
+    if winner.get('score') == loser.get('score') and all(winner.get(key) is None for key in _SCORE_SPLIT_FIELDS):
+        winner.update({key: loser.get(key) for key in _SCORE_SPLIT_FIELDS})
     for key in ('total_corners', 'referee_name', 'start_time', 'start_timestamp', 'date', 'season'):
         if winner.get(key) in (None, '') and loser.get(key) not in (None, ''):
             winner[key] = loser[key]
@@ -1018,6 +1020,11 @@ def _raw_match_to_match_data(match: Dict, comp_type: str, country: str, comp_nam
         'score': score if result is not None else None,
         'penalty_score': _penalty_score_text_from_match(match) if result is not None else None,
         'decided_by_penalties': _match_decided_by_penalties(match) if result is not None else False,
+        'home_score_et': match.get('home_score_et') if result is not None else None,
+        'away_score_et': match.get('away_score_et') if result is not None else None,
+        'normal_time_score': _score_text(
+            match.get('home_score_normaltime'), match.get('away_score_normaltime'),
+        ) if result is not None else None,
         'status': status,
         'date': match.get('date', ''),
         'start_time': match.get('time', ''),
@@ -5313,6 +5320,9 @@ def _actual_fields_from_match(m: Dict) -> Dict:
         'actual_score': m.get('score'),
         'actual_penalty_score': m.get('penalty_score'),
         'decided_by_penalties': bool(m.get('decided_by_penalties')),
+        'home_score_et': m.get('home_score_et'),
+        'away_score_et': m.get('away_score_et'),
+        'actual_normal_time_score': m.get('normal_time_score'),
         'actual_cards': m.get('total_cards'),
         'actual_corners': m.get('total_corners'),
     }
@@ -5336,8 +5346,14 @@ _REPORT_SETTLEMENT_FIELDS = (
 )
 
 
+_REPORT_SCORE_SPLIT_FIELDS = ('home_score_et', 'away_score_et', 'actual_normal_time_score')
+
+
 def _clear_match_settlement(match_entry: Dict) -> bool:
     changed = False
+    for key in ('home_score_et', 'away_score_et'):
+        if match_entry.pop(key, None) is not None:
+            changed = True
     for key in _REPORT_SETTLEMENT_FIELDS:
         if match_entry.get(key) is not None:
             changed = True
@@ -5445,6 +5461,11 @@ def _apply_actual_fields_to_report_match(match_entry: Dict, m: Dict) -> Optional
         match_entry['decided_by_penalties'] = fields.get('decided_by_penalties', False)
     else:
         match_entry.setdefault('decided_by_penalties', False)
+    has_split = any(fields.get(key) is not None for key in _REPORT_SCORE_SPLIT_FIELDS)
+    if has_split or fields.get('actual_score') not in (None, match_entry.get('actual_score')):
+        for key in ('actual_extra_time_score', *_REPORT_SCORE_SPLIT_FIELDS):
+            match_entry.pop(key, None)
+        match_entry.update({key: fields[key] for key in _REPORT_SCORE_SPLIT_FIELDS if fields.get(key) is not None})
     for key in ('actual_score', 'actual_corners'):
         if fields.get(key) is not None:
             match_entry[key] = fields[key]
@@ -5506,6 +5527,14 @@ def _find_by_keys(index: Dict[str, Dict], keys: List[str]) -> Optional[Dict]:
         if key in index:
             return index[key]
     return None
+
+
+def _sync_report_kickoff(match_entry: Dict, source_match: Dict) -> None:
+    if source_match.get('start_timestamp') in (None, '', match_entry.get('start_timestamp')):
+        return
+    match_entry['start_timestamp'] = source_match['start_timestamp']
+    if source_match.get('start_time'):
+        match_entry['start_time'] = source_match['start_time']
 
 
 def _sync_nonfinal_report_status(match_entry: Dict, source_match: Dict) -> bool:
@@ -5741,6 +5770,7 @@ def update_report_with_results(
         if source_season:
             match['season'] = source_season
         
+        _sync_report_kickoff(match, m)
         if m.get('referee_name'):
             match['referee_name'] = m['referee_name']
         match['odds_availability'] = _source_match_odds_availability(m)
@@ -6279,6 +6309,13 @@ def main():
         )
         existing_report = load_existing_report(target_date)
         if existing_report:
+            matches = find_matches_for_date(target_date)
+            matches_by_key = {}
+            for m_data in matches:
+                for key in _source_match_keys(m_data):
+                    matches_by_key.setdefault(key, m_data)
+            for match_entry in existing_report.get('matches', []):
+                _sync_report_kickoff(match_entry, _find_by_keys(matches_by_key, _report_match_keys(match_entry)) or {})
             _refresh_report_accuracy(existing_report)
             report_state_before = json.dumps(
                 existing_report,
@@ -6286,11 +6323,6 @@ def main():
                 sort_keys=True,
                 default=str,
             )
-            matches = find_matches_for_date(target_date)
-            matches_by_key = {}
-            for m_data in matches:
-                for key in _source_match_keys(m_data):
-                    matches_by_key.setdefault(key, m_data)
             for match_entry in existing_report.get('matches', []):
                 m_data = _find_by_keys(matches_by_key, _report_match_keys(match_entry))
                 if not m_data:
