@@ -43,7 +43,7 @@ sys.path.insert(0, str(SCRIPT_DIR))
 import refresh_backlog
 from sofascore.dataset_builder import matches_with_source_season, usable_source_season
 from sofascore.features import MLFeatureGenerator
-from sofascore.forecast_history import sync_forecast_history
+from sofascore.forecast_history import settle_prematch_result, sync_forecast_history
 from sofascore.card_settlement import (
     CARD_PROFILE_FIELD, LEGACY_CARD_PROFILE, PL_CARD_PROFILE, card_profile, settle_match_cards,
 )
@@ -5011,17 +5011,6 @@ def print_predictions(results: list, target_date: str):
     if inprogress > 0:
         print(f"  - In progress: {inprogress}")
     print(f"  - Upcoming: {upcoming}")
-    
-    if finished > 0:
-        correct = 0
-        for r in results:
-            if r['match']['result']:
-                actual = r['match']['result']
-                pred = r['predictions']['consensus']['prediction']
-                actual_mapped = {'H': 'HOME', 'D': 'DRAW', 'A': 'AWAY'}.get(actual, actual)
-                if pred == actual_mapped:
-                    correct += 1
-        print(f"\nAccuracy (finished): {correct}/{finished} ({100*correct/finished:.1f}%)")
 
 
 def _date_dir(target_date: str) -> Path:
@@ -5591,49 +5580,28 @@ def _drop_excluded_daily_report_entries(report: Dict) -> int:
 
 
 def calculate_model_accuracy(matches: List[Dict]) -> Dict:
+    outcomes = {}
+    for match in matches:
+        for name, outcome in settle_prematch_result(match)[0].items():
+            outcomes.setdefault(name, []).append(outcome)
     accuracy = {}
-    
-    model_names = set()
-    for m in matches:
-        if m.get('predictions'):
-            model_names.update(m['predictions'].keys())
-    model_names.discard('consensus')
-    model_names = sorted(model_names)
-    model_names.append('consensus')  # Consensus at the end
-    
-    for model in model_names:
-        correct = 0
-        incorrect = 0
-        total = 0
-        
-        for m in matches:
-            if not is_finished_match(m) or not m.get('actual_result'):
-                continue
-            
-            preds = m.get('predictions', {})
-            pred_data = (m.get('consensus') or preds.get('consensus', {})) if model == 'consensus' else preds.get(model)
-            if not pred_data:
-                continue
-            
-            pred = pred_data.get('prediction')
-            actual = m['actual_result']
-            
-            if pred and actual:
-                total += 1
-                if pred == actual:
-                    correct += 1
-                else:
-                    incorrect += 1
-        
-        if total > 0:
-            accuracy[model] = {
-                'correct': correct,
-                'incorrect': incorrect,
-                'total': total,
-                'accuracy_pct': round(100 * correct / total, 1)
-            }
-    
+    for name in sorted(outcomes, key=lambda name: (name == 'consensus', name)):
+        correct, total = outcomes[name].count('correct'), len(outcomes[name])
+        accuracy[name] = {
+            'correct': correct,
+            'incorrect': total - correct,
+            'total': total,
+            'accuracy_pct': round(100 * correct / total, 1),
+        }
     return accuracy
+
+
+def _refresh_report_accuracy(report: Dict):
+    matches = report.get('matches', [])
+    summary = report.setdefault('summary', {})
+    summary['model_accuracy'] = calculate_model_accuracy(matches)
+    reasons = [settle_prematch_result(m)[1] for m in matches]
+    summary['accuracy_skipped'] = {reason: reasons.count(reason) for reason in sorted(set(filter(None, reasons)))}
 
 
 def _report_is_settled(matches: List[Dict]) -> bool:
@@ -5658,7 +5626,7 @@ def _refresh_report_summary_counts(report: Dict):
     summary['inprogress_matches'] = inprogress
     summary['unknown_matches'] = unknown
     summary['pending_matches'] = pending
-    summary['model_accuracy'] = calculate_model_accuracy(matches)
+    _refresh_report_accuracy(report)
     report['status'] = 'finished' if _report_is_settled(matches) else 'unfinished'
 
 
@@ -5936,6 +5904,7 @@ def save_report(report: Dict, target_date: str, *, fresh_results=()):
     _keep_unselected_report_entries(report, target_date)
     date_dir = _date_dir(target_date)
     sync_forecast_history(report, REPORTS_DIR, fresh_results)
+    _refresh_report_accuracy(report)
 
     status = report['status']
     new_path = date_dir / f"predictions_{status}.json"
@@ -6031,9 +6000,10 @@ def print_report_summary(report: Dict, analysis_map: Dict = None):
             pred_str = cons.get('prediction', '?')
             pct = cons.get('agreement_pct', 0)
 
-            if status_value == 'finished' and cons.get('correct') is not None:
-                icon = "HIT" if cons['correct'] else "MISS"
-                pred_str = f"{pred_str} [{icon}]"
+            if status_value == 'finished':
+                outcomes, _reason = settle_prematch_result(m)
+                icon = {'correct': 'HIT', 'incorrect': 'MISS'}.get(outcomes.get('consensus'), 'NOT COUNTED')
+                pred_str = f"{pred_str} [saved forecast: {icon}]"
 
             print(f"     Prediction: {pred_str} ({pct:.0f}% models agree)")
             
@@ -6111,9 +6081,13 @@ def print_report_summary(report: Dict, analysis_map: Dict = None):
         print(f"  - No data: {summary['unknown_matches']}")
     print(f"  - Upcoming: {summary.get('pending_matches', 0)}")
     
+    skipped = summary.get('accuracy_skipped') or {}
+    if skipped:
+        print(f"  - Left out of accuracy: {sum(skipped.values())} ({', '.join(f'{k}: {n}' for k, n in skipped.items())})")
+
     if summary.get('model_accuracy'):
         print("\n" + "-"*80)
-        print("MODEL ACCURACY (finished matches)")
+        print("ACCURACY OF FORECASTS SAVED BEFORE KICKOFF")
         print("-"*80)
         print(f"{'Model':<25} {'Correct':<10} {'Wrong':<10} {'Total':<10} {'Accuracy':<10}")
         print("-"*80)
@@ -6305,6 +6279,7 @@ def main():
         )
         existing_report = load_existing_report(target_date)
         if existing_report:
+            _refresh_report_accuracy(existing_report)
             report_state_before = json.dumps(
                 existing_report,
                 ensure_ascii=False,
@@ -6350,7 +6325,7 @@ def main():
                         match_entry['status'] = 'unknown'
 
             all_matches = existing_report['matches']
-            existing_report['summary']['model_accuracy'] = calculate_model_accuracy(all_matches)
+            _refresh_report_accuracy(existing_report)
             existing_report['summary']['total_matches'] = len(all_matches)
             existing_report['summary']['finished_matches'] = sum(1 for m in all_matches if m.get('status') == 'finished')
             existing_report['summary']['postponed_matches'] = sum(

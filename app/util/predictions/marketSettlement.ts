@@ -1,5 +1,5 @@
 import { parseScorePair, resolvePredictionMatchResult, resultFromScorePair, scoreAfter90, type ScorePair } from "@/app/util/predictions/matchResult";
-import { latestRecordMarkets, unconfirmedReportMarkets } from "@/app/match/[id]/prematchSummary";
+import { latestRecordMarkets, missingRecordReason, unconfirmedReportMarkets, type RecordIssue } from "@/app/match/[id]/prematchSummary";
 import { isFinishedMatchStatus } from "@/app/util/data/matchStatus";
 import type {
     ConsensusPrediction,
@@ -145,6 +145,31 @@ export function settleConsensusResult(match: PredictionMatch): SourcedSettlement
         scoreAfter90(state, state.regularScore),
         unconfirmedReportMarkets(match),
     ).result;
+}
+
+/** 1X2 picks saved before kickoff, by model name and "consensus"; empty when the match cannot be settled. */
+export function settleSavedResultPicks(match: PredictionMatch) {
+    const market = latestRecordMarkets(match)?.result;
+    const state = resolvePredictionMatchResult(match);
+    const actual = resultFromScorePair(scoreAfter90(state, state.regularScore));
+    const settled: Record<string, { prediction: string; actual: MatchResult; correct: boolean }> = {};
+    if (!market || !actual) return settled;
+    for (const [name, pick] of Object.entries({ ...market.models, consensus: market.prediction })) {
+        const prediction = normalizedLabel(pick);
+        if (prediction) settled[name] = { prediction, actual, correct: prediction === actual };
+    }
+    return settled;
+}
+
+export type AccuracySkipReason = RecordIssue | "no_record" | "no_pick" | "no_score_90";
+
+export function consensusSkipReason(match: PredictionMatch): AccuracySkipReason | null {
+    const state = resolvePredictionMatchResult(match);
+    if (!state.isFinished) return null;
+    const missing = missingRecordReason(match);
+    if (missing) return missing;
+    if (latestRecordMarkets(match)?.result?.prediction == null) return "no_pick";
+    return scoreAfter90(state, state.regularScore) ? null : "no_score_90";
 }
 
 export function buildMarketSettlements({

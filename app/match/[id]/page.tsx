@@ -649,7 +649,7 @@ export default async function Match({ params, searchParams }: PageProps) {
         penaltyWinnerName ? `${penaltyWinnerName} ${t("won_on_penalties")}` : null,
         isFinished && match.home_score_ht != null && match.away_score_ht != null ? `${t("half_time")}: ${match.home_score_ht}-${match.away_score_ht}` : null,
     ].filter(Boolean);
-    const forecastHistory = forecastRecords(predMatch?.prematch_forecasts);
+    const forecastHistory = forecastRecords(predMatch);
     const content = (
         <>
             <nav aria-label={t("matchday_schedule")} className="mb-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-gray-600 dark:text-gray-400">
@@ -688,7 +688,7 @@ export default async function Match({ params, searchParams }: PageProps) {
             </MatchForecastSummary>
             <div className="mt-4">
                 {forecastHistory.length > 1 && <MatchDisclosure label={t("forecast_history")}>
-                    <PrematchForecastHistory history={predMatch?.prematch_forecasts} />
+                    <PrematchForecastHistory match={predMatch} />
                 </MatchDisclosure>}
                 {displayPredMatch && <>
                     <OtherForecastMarkets part="variants" />

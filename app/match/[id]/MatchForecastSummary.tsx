@@ -104,7 +104,7 @@ export default function MatchForecastSummary({ match, status, score90, locale, c
     match: PredictionMatch | null; status: string; score90: ScorePair | null; locale: Locale; children?: ReactNode;
 }) {
     const t = getTranslations(locale);
-    const records = forecastRecords(match?.prematch_forecasts);
+    const records = forecastRecords(match);
     const latest = records.at(-1);
     const markets = latest?.record.markets ?? reportMarkets(match, status);
     const report = unconfirmedReportMarkets(match);

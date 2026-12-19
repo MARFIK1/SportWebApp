@@ -10,6 +10,7 @@ import {
     computeCompetitionReliability,
     computeConsensusConfidenceBuckets,
     getModelAccuracySummary,
+    summarizeAccuracySkips,
 } from "../util/data/predictionService";
 import { getCompetitionDisplayPriority, resolveCompetitionByDataPath } from "../util/league/leagueRegistry";
 import { buildMatchLookupMaps } from "../util/data/dataService";
@@ -90,6 +91,7 @@ export default async function PredictionsDashboard({
     }).sort((a, b) => a.priority - b.priority);
 
     const consensusAcc = computeConsensusAccuracy(report.matches);
+    const leftOut = Object.values(summarizeAccuracySkips(report.matches)).reduce((sum, count) => sum + count, 0);
     const dayAccuracy = getModelAccuracySummary(report);
     const bestModel = Object.entries(dayAccuracy)
         .filter(([key]) => key !== "consensus")
@@ -123,12 +125,17 @@ export default async function PredictionsDashboard({
                     </> : (
                         <div className="py-2 text-lg font-semibold text-gray-500 dark:text-gray-400">{t("no_settled_forecasts")}</div>
                     )}
+                    {leftOut > 0 && <div className="mt-1 text-xs text-gray-500 dark:text-gray-400">{t("accuracy_left_out")}: {leftOut}</div>}
                 </div>
                 <div className="relative overflow-hidden rounded-2xl border border-gray-200 bg-white p-4 text-center shadow-sm shadow-slate-900/5 dark:border-gray-800 dark:bg-gray-900/50 dark:shadow-black/10 sm:p-5">
                     <div className="absolute inset-y-0 left-0 w-1 bg-emerald-400" />
                     <div className="mb-2 text-xs uppercase tracking-[0.22em] text-gray-500 dark:text-gray-400">{t("best_model_day")}</div>
-                    <div className="text-2xl font-bold text-gray-900 dark:text-white">{bestModel?.[0] ?? t("empty_placeholder")}</div>
-                    <div className="text-sm text-emerald-400">{bestModel?.[1]?.accuracy_pct ?? 0}%</div>
+                    {bestModel ? <>
+                        <div className="text-2xl font-bold text-gray-900 dark:text-white">{bestModel[0]}</div>
+                        <div className="text-sm text-emerald-400">{bestModel[1].accuracy_pct}%</div>
+                    </> : (
+                        <div className="py-2 text-sm text-gray-500 dark:text-gray-400">{t("no_model_records")}</div>
+                    )}
                 </div>
             </div>
 
@@ -165,7 +172,7 @@ export default async function PredictionsDashboard({
                                         </div>
                                     </div>
                                 )) : (
-                                    <p className="py-2 text-sm text-gray-500 dark:text-gray-400">{t("no_finished_matches")}</p>
+                                    <p className="py-2 text-sm text-gray-500 dark:text-gray-400">{t("no_model_records")}</p>
                                 )}
                             </div>
                         </div>
@@ -176,6 +183,9 @@ export default async function PredictionsDashboard({
                                 <span className="ml-2 text-[10px] text-gray-400 dark:text-gray-600">({t("all_time")})</span>
                             </h3>
                             <div className="space-y-2">
+                                {modelRanking.length === 0 && (
+                                    <p className="py-2 text-sm text-gray-500 dark:text-gray-400">{t("no_model_records")}</p>
+                                )}
                                 {modelRanking.map(([model, acc], i) => (
                                     <div key={model} className="flex min-w-0 items-center justify-between gap-3 border-b border-gray-200 py-2 last:border-0 dark:border-gray-800">
                                         <div className="flex min-w-0 items-center gap-3">

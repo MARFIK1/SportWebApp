@@ -1,0 +1,1297 @@
+{
+  "date": "2026-12-16",
+  "stale_model_accuracy": {
+    "XGBoost": {
+      "correct": 40,
+      "incorrect": 1,
+      "total": 41,
+      "accuracy_pct": 97.6
+    },
+    "consensus": {
+      "correct": 40,
+      "incorrect": 1,
+      "total": 41,
+      "accuracy_pct": 97.6
+    }
+  },
+  "defaults": {
+    "league": "england/premier_league",
+    "comp_type": "league",
+    "home_team": "Home",
+    "away_team": "Away",
+    "start_time": "16:00",
+    "start_timestamp": 1797433200,
+    "status": "finished",
+    "actual_result": "HOME",
+    "actual_score": "2-0",
+    "actual_cards": null,
+    "actual_corners": null,
+    "referee_name": null,
+    "predictions": {
+      "XGBoost": {
+        "prediction": "HOME",
+        "confidence": 45,
+        "probabilities": {
+          "HOME": 45,
+          "DRAW": 30,
+          "AWAY": 25
+        },
+        "correct": true
+      }
+    },
+    "consensus": {
+      "prediction": "HOME",
+      "agreement": "1/1",
+      "agreement_pct": 100,
+      "votes": {
+        "HOME": 1
+      },
+      "avg_probabilities": {
+        "HOME": 45,
+        "DRAW": 30,
+        "AWAY": 25
+      },
+      "correct": true
+    }
+  },
+  "cases": [
+    {
+      "name": "saved one second before kickoff",
+      "outcome": "correct",
+      "skip_reason": null,
+      "match": {
+        "prematch_forecasts": {
+          "before_lineups": {
+            "schema_version": 1,
+            "variant": "without_odds",
+            "generated_at": "2026-12-16T09:00:00Z",
+            "recorded_at": "2026-12-16T14:59:59Z",
+            "kickoff_at": "2026-12-16T15:00:00Z",
+            "markets": {
+              "result": {
+                "prediction": "HOME",
+                "probabilities_pct": {
+                  "HOME": 45,
+                  "DRAW": 30,
+                  "AWAY": 25
+                }
+              },
+              "btts": {
+                "prediction": "YES",
+                "probabilities_pct": {
+                  "YES": 60,
+                  "NO": 40
+                }
+              },
+              "total_goals": null
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "saved exactly at kickoff",
+      "outcome": null,
+      "skip_reason": "late_record",
+      "match": {
+        "prematch_forecasts": {
+          "before_lineups": {
+            "schema_version": 1,
+            "variant": "without_odds",
+            "generated_at": "2026-12-16T09:00:00Z",
+            "recorded_at": "2026-12-16T15:00:00Z",
+            "kickoff_at": "2026-12-16T15:00:00Z",
+            "markets": {
+              "result": {
+                "prediction": "HOME",
+                "probabilities_pct": {
+                  "HOME": 45,
+                  "DRAW": 30,
+                  "AWAY": 25
+                }
+              },
+              "btts": {
+                "prediction": "YES",
+                "probabilities_pct": {
+                  "YES": 60,
+                  "NO": 40
+                }
+              },
+              "total_goals": null
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "saved after kickoff",
+      "outcome": null,
+      "skip_reason": "late_record",
+      "match": {
+        "prematch_forecasts": {
+          "before_lineups": {
+            "schema_version": 1,
+            "variant": "without_odds",
+            "generated_at": "2026-12-16T09:00:00Z",
+            "recorded_at": "2026-12-16T15:00:01Z",
+            "kickoff_at": "2026-12-16T15:00:00Z",
+            "markets": {
+              "result": {
+                "prediction": "HOME",
+                "probabilities_pct": {
+                  "HOME": 45,
+                  "DRAW": 30,
+                  "AWAY": 25
+                }
+              },
+              "btts": {
+                "prediction": "YES",
+                "probabilities_pct": {
+                  "YES": 60,
+                  "NO": 40
+                }
+              },
+              "total_goals": null
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "kickoff and record in different offsets",
+      "outcome": "correct",
+      "skip_reason": null,
+      "match": {
+        "prematch_forecasts": {
+          "before_lineups": {
+            "schema_version": 1,
+            "variant": "without_odds",
+            "generated_at": "2026-12-16T10:00:00+01:00",
+            "recorded_at": "2026-12-16T15:59:59+01:00",
+            "kickoff_at": "2026-12-16T15:00:00Z",
+            "markets": {
+              "result": {
+                "prediction": "HOME",
+                "probabilities_pct": {
+                  "HOME": 45,
+                  "DRAW": 30,
+                  "AWAY": 25
+                }
+              },
+              "btts": {
+                "prediction": "YES",
+                "probabilities_pct": {
+                  "YES": 60,
+                  "NO": 40
+                }
+              },
+              "total_goals": null
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "offset hides a late record",
+      "outcome": null,
+      "skip_reason": "late_record",
+      "match": {
+        "prematch_forecasts": {
+          "before_lineups": {
+            "schema_version": 1,
+            "variant": "without_odds",
+            "generated_at": "2026-12-16T09:00:00Z",
+            "recorded_at": "2026-12-16T14:30:00-01:00",
+            "kickoff_at": "2026-12-16T15:00:00Z",
+            "markets": {
+              "result": {
+                "prediction": "HOME",
+                "probabilities_pct": {
+                  "HOME": 45,
+                  "DRAW": 30,
+                  "AWAY": 25
+                }
+              },
+              "btts": {
+                "prediction": "YES",
+                "probabilities_pct": {
+                  "YES": 60,
+                  "NO": 40
+                }
+              },
+              "total_goals": null
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "no record, report pick matches the result",
+      "outcome": null,
+      "skip_reason": "no_record",
+      "match": {}
+    },
+    {
+      "name": "record holds only BTTS",
+      "outcome": null,
+      "skip_reason": "no_pick",
+      "match": {
+        "prematch_forecasts": {
+          "before_lineups": {
+            "schema_version": 1,
+            "variant": "without_odds",
+            "generated_at": "2026-12-16T09:00:00Z",
+            "recorded_at": "2026-12-16T14:59:59Z",
+            "kickoff_at": "2026-12-16T15:00:00Z",
+            "markets": {
+              "result": null,
+              "btts": {
+                "prediction": "YES",
+                "probabilities_pct": {
+                  "YES": 60,
+                  "NO": 40
+                }
+              },
+              "total_goals": null
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "lineup record wins even when the earlier pick was right",
+      "outcome": "incorrect",
+      "skip_reason": null,
+      "match": {
+        "prematch_forecasts": {
+          "before_lineups": {
+            "schema_version": 1,
+            "variant": "without_odds",
+            "generated_at": "2026-12-16T09:00:00Z",
+            "recorded_at": "2026-12-16T09:05:00Z",
+            "kickoff_at": "2026-12-16T15:00:00Z",
+            "markets": {
+              "result": {
+                "prediction": "HOME",
+                "probabilities_pct": {
+                  "HOME": 45,
+                  "DRAW": 30,
+                  "AWAY": 25
+                }
+              },
+              "btts": {
+                "prediction": "YES",
+                "probabilities_pct": {
+                  "YES": 60,
+                  "NO": 40
+                }
+              },
+              "total_goals": null
+            }
+          },
+          "confirmed_lineups": {
+            "schema_version": 1,
+            "variant": "without_odds",
+            "generated_at": "2026-12-16T14:09:00Z",
+            "recorded_at": "2026-12-16T14:10:00Z",
+            "kickoff_at": "2026-12-16T15:00:00Z",
+            "markets": {
+              "result": {
+                "prediction": "DRAW",
+                "probabilities_pct": {
+                  "HOME": 45,
+                  "DRAW": 30,
+                  "AWAY": 25
+                }
+              },
+              "btts": {
+                "prediction": "YES",
+                "probabilities_pct": {
+                  "YES": 60,
+                  "NO": 40
+                }
+              },
+              "total_goals": null
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "late lineup record leaves the morning record in force",
+      "outcome": "correct",
+      "skip_reason": null,
+      "match": {
+        "prematch_forecasts": {
+          "before_lineups": {
+            "schema_version": 1,
+            "variant": "without_odds",
+            "generated_at": "2026-12-16T09:00:00Z",
+            "recorded_at": "2026-12-16T09:05:00Z",
+            "kickoff_at": "2026-12-16T15:00:00Z",
+            "markets": {
+              "result": {
+                "prediction": "HOME",
+                "probabilities_pct": {
+                  "HOME": 45,
+                  "DRAW": 30,
+                  "AWAY": 25
+                }
+              },
+              "btts": {
+                "prediction": "YES",
+                "probabilities_pct": {
+                  "YES": 60,
+                  "NO": 40
+                }
+              },
+              "total_goals": null
+            }
+          },
+          "confirmed_lineups": {
+            "schema_version": 1,
+            "variant": "without_odds",
+            "generated_at": "2026-12-16T14:09:00Z",
+            "recorded_at": "2026-12-16T15:00:01Z",
+            "kickoff_at": "2026-12-16T15:00:00Z",
+            "markets": {
+              "result": {
+                "prediction": "DRAW",
+                "probabilities_pct": {
+                  "HOME": 45,
+                  "DRAW": 30,
+                  "AWAY": 25
+                }
+              },
+              "btts": {
+                "prediction": "YES",
+                "probabilities_pct": {
+                  "YES": 60,
+                  "NO": 40
+                }
+              },
+              "total_goals": null
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "lineup record without 1X2 is not filled from the morning record",
+      "outcome": null,
+      "skip_reason": "no_pick",
+      "match": {
+        "prematch_forecasts": {
+          "before_lineups": {
+            "schema_version": 1,
+            "variant": "without_odds",
+            "generated_at": "2026-12-16T09:00:00Z",
+            "recorded_at": "2026-12-16T09:05:00Z",
+            "kickoff_at": "2026-12-16T15:00:00Z",
+            "markets": {
+              "result": {
+                "prediction": "HOME",
+                "probabilities_pct": {
+                  "HOME": 45,
+                  "DRAW": 30,
+                  "AWAY": 25
+                }
+              },
+              "btts": {
+                "prediction": "YES",
+                "probabilities_pct": {
+                  "YES": 60,
+                  "NO": 40
+                }
+              },
+              "total_goals": null
+            }
+          },
+          "confirmed_lineups": {
+            "schema_version": 1,
+            "variant": "without_odds",
+            "generated_at": "2026-12-16T14:09:00Z",
+            "recorded_at": "2026-12-16T14:10:00Z",
+            "kickoff_at": "2026-12-16T15:00:00Z",
+            "markets": {
+              "result": null,
+              "btts": {
+                "prediction": "YES",
+                "probabilities_pct": {
+                  "YES": 60,
+                  "NO": 40
+                }
+              },
+              "total_goals": null
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "report pick changed after the match",
+      "outcome": "incorrect",
+      "skip_reason": null,
+      "match": {
+        "prematch_forecasts": {
+          "before_lineups": {
+            "schema_version": 1,
+            "variant": "without_odds",
+            "generated_at": "2026-12-16T09:00:00Z",
+            "recorded_at": "2026-12-16T14:59:59Z",
+            "kickoff_at": "2026-12-16T15:00:00Z",
+            "markets": {
+              "result": {
+                "prediction": "AWAY",
+                "probabilities_pct": {
+                  "HOME": 45,
+                  "DRAW": 30,
+                  "AWAY": 25
+                }
+              },
+              "btts": {
+                "prediction": "YES",
+                "probabilities_pct": {
+                  "YES": 60,
+                  "NO": 40
+                }
+              },
+              "total_goals": null
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "postponed match keeps the record from before the first date",
+      "outcome": "correct",
+      "skip_reason": null,
+      "match": {
+        "start_timestamp": 1797433200,
+        "prematch_forecasts": {
+          "before_lineups": {
+            "schema_version": 1,
+            "variant": "without_odds",
+            "generated_at": "2026-12-12T09:00:00Z",
+            "recorded_at": "2026-12-12T09:05:00Z",
+            "kickoff_at": "2026-12-13T15:00:00Z",
+            "markets": {
+              "result": {
+                "prediction": "HOME",
+                "probabilities_pct": {
+                  "HOME": 45,
+                  "DRAW": 30,
+                  "AWAY": 25
+                }
+              },
+              "btts": {
+                "prediction": "YES",
+                "probabilities_pct": {
+                  "YES": 60,
+                  "NO": 40
+                }
+              },
+              "total_goals": null
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "match brought forward to before the record",
+      "outcome": null,
+      "skip_reason": "late_record",
+      "match": {
+        "start_timestamp": 1797426000,
+        "prematch_forecasts": {
+          "before_lineups": {
+            "schema_version": 1,
+            "variant": "without_odds",
+            "generated_at": "2026-12-16T09:00:00Z",
+            "recorded_at": "2026-12-16T14:59:59Z",
+            "kickoff_at": "2026-12-16T15:00:00Z",
+            "markets": {
+              "result": {
+                "prediction": "HOME",
+                "probabilities_pct": {
+                  "HOME": 45,
+                  "DRAW": 30,
+                  "AWAY": 25
+                }
+              },
+              "btts": {
+                "prediction": "YES",
+                "probabilities_pct": {
+                  "YES": 60,
+                  "NO": 40
+                }
+              },
+              "total_goals": null
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "kickoff known only from the report",
+      "outcome": "correct",
+      "skip_reason": null,
+      "match": {
+        "prematch_forecasts": {
+          "before_lineups": {
+            "schema_version": 1,
+            "variant": "without_odds",
+            "generated_at": "2026-12-16T09:00:00Z",
+            "recorded_at": "2026-12-16T14:59:59Z",
+            "markets": {
+              "result": {
+                "prediction": "HOME",
+                "probabilities_pct": {
+                  "HOME": 45,
+                  "DRAW": 30,
+                  "AWAY": 25
+                }
+              },
+              "btts": {
+                "prediction": "YES",
+                "probabilities_pct": {
+                  "YES": 60,
+                  "NO": 40
+                }
+              },
+              "total_goals": null
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "kickoff unknown",
+      "outcome": null,
+      "skip_reason": "unverified_record",
+      "match": {
+        "start_timestamp": null,
+        "prematch_forecasts": {
+          "before_lineups": {
+            "schema_version": 1,
+            "variant": "without_odds",
+            "generated_at": "2026-12-16T09:00:00Z",
+            "recorded_at": "2026-12-16T14:59:59Z",
+            "markets": {
+              "result": {
+                "prediction": "HOME",
+                "probabilities_pct": {
+                  "HOME": 45,
+                  "DRAW": 30,
+                  "AWAY": 25
+                }
+              },
+              "btts": {
+                "prediction": "YES",
+                "probabilities_pct": {
+                  "YES": 60,
+                  "NO": 40
+                }
+              },
+              "total_goals": null
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "start time without a date or zone is not a kickoff",
+      "outcome": null,
+      "skip_reason": "unverified_record",
+      "match": {
+        "start_timestamp": null,
+        "start_time": "23:00",
+        "prematch_forecasts": {
+          "before_lineups": {
+            "schema_version": 1,
+            "variant": "without_odds",
+            "generated_at": "2026-12-16T09:00:00Z",
+            "recorded_at": "2026-12-16T14:59:59Z",
+            "kickoff_at": "2026-12-16 15:00",
+            "markets": {
+              "result": {
+                "prediction": "HOME",
+                "probabilities_pct": {
+                  "HOME": 45,
+                  "DRAW": 30,
+                  "AWAY": 25
+                }
+              },
+              "btts": {
+                "prediction": "YES",
+                "probabilities_pct": {
+                  "YES": 60,
+                  "NO": 40
+                }
+              },
+              "total_goals": null
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "record time without a zone",
+      "outcome": null,
+      "skip_reason": "unverified_record",
+      "match": {
+        "prematch_forecasts": {
+          "before_lineups": {
+            "schema_version": 1,
+            "variant": "without_odds",
+            "generated_at": "2026-12-16T09:00:00Z",
+            "recorded_at": "2026-12-16T14:00:00",
+            "kickoff_at": "2026-12-16T15:00:00Z",
+            "markets": {
+              "result": {
+                "prediction": "HOME",
+                "probabilities_pct": {
+                  "HOME": 45,
+                  "DRAW": 30,
+                  "AWAY": 25
+                }
+              },
+              "btts": {
+                "prediction": "YES",
+                "probabilities_pct": {
+                  "YES": 60,
+                  "NO": 40
+                }
+              },
+              "total_goals": null
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "record time missing",
+      "outcome": null,
+      "skip_reason": "unverified_record",
+      "match": {
+        "prematch_forecasts": {
+          "before_lineups": {
+            "schema_version": 1,
+            "variant": "without_odds",
+            "generated_at": "2026-12-16T09:00:00Z",
+            "recorded_at": null,
+            "kickoff_at": "2026-12-16T15:00:00Z",
+            "markets": {
+              "result": {
+                "prediction": "HOME",
+                "probabilities_pct": {
+                  "HOME": 45,
+                  "DRAW": 30,
+                  "AWAY": 25
+                }
+              },
+              "btts": {
+                "prediction": "YES",
+                "probabilities_pct": {
+                  "YES": 60,
+                  "NO": 40
+                }
+              },
+              "total_goals": null
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "generated after it was recorded",
+      "outcome": null,
+      "skip_reason": "unverified_record",
+      "match": {
+        "prematch_forecasts": {
+          "before_lineups": {
+            "schema_version": 1,
+            "variant": "without_odds",
+            "generated_at": "2026-12-16T09:06:00Z",
+            "recorded_at": "2026-12-16T09:05:00Z",
+            "kickoff_at": "2026-12-16T15:00:00Z",
+            "markets": {
+              "result": {
+                "prediction": "HOME",
+                "probabilities_pct": {
+                  "HOME": 45,
+                  "DRAW": 30,
+                  "AWAY": 25
+                }
+              },
+              "btts": {
+                "prediction": "YES",
+                "probabilities_pct": {
+                  "YES": 60,
+                  "NO": 40
+                }
+              },
+              "total_goals": null
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "record of another variant",
+      "outcome": null,
+      "skip_reason": "unverified_record",
+      "match": {
+        "prematch_forecasts": {
+          "before_lineups": {
+            "schema_version": 1,
+            "variant": "with_odds",
+            "generated_at": "2026-12-16T09:00:00Z",
+            "recorded_at": "2026-12-16T14:59:59Z",
+            "kickoff_at": "2026-12-16T15:00:00Z",
+            "markets": {
+              "result": {
+                "prediction": "HOME",
+                "probabilities_pct": {
+                  "HOME": 45,
+                  "DRAW": 30,
+                  "AWAY": 25
+                }
+              },
+              "btts": {
+                "prediction": "YES",
+                "probabilities_pct": {
+                  "YES": 60,
+                  "NO": 40
+                }
+              },
+              "total_goals": null
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "shootout without a 90-minute score",
+      "outcome": null,
+      "skip_reason": "no_score_90",
+      "match": {
+        "actual_result": "DRAW",
+        "actual_score": "1-1",
+        "actual_penalty_score": "4-3",
+        "decided_by_penalties": true,
+        "prematch_forecasts": {
+          "before_lineups": {
+            "schema_version": 1,
+            "variant": "without_odds",
+            "generated_at": "2026-12-16T09:00:00Z",
+            "recorded_at": "2026-12-16T14:59:59Z",
+            "kickoff_at": "2026-12-16T15:00:00Z",
+            "markets": {
+              "result": {
+                "prediction": "DRAW",
+                "probabilities_pct": {
+                  "HOME": 45,
+                  "DRAW": 30,
+                  "AWAY": 25
+                }
+              },
+              "btts": {
+                "prediction": "YES",
+                "probabilities_pct": {
+                  "YES": 60,
+                  "NO": 40
+                }
+              },
+              "total_goals": null
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "shootout with a 90-minute score",
+      "outcome": "correct",
+      "skip_reason": null,
+      "match": {
+        "actual_result": "DRAW",
+        "actual_score": "1-1",
+        "actual_penalty_score": "4-3",
+        "decided_by_penalties": true,
+        "actual_normal_time_score": "1-1",
+        "prematch_forecasts": {
+          "before_lineups": {
+            "schema_version": 1,
+            "variant": "without_odds",
+            "generated_at": "2026-12-16T09:00:00Z",
+            "recorded_at": "2026-12-16T14:59:59Z",
+            "kickoff_at": "2026-12-16T15:00:00Z",
+            "markets": {
+              "result": {
+                "prediction": "DRAW",
+                "probabilities_pct": {
+                  "HOME": 45,
+                  "DRAW": 30,
+                  "AWAY": 25
+                }
+              },
+              "btts": {
+                "prediction": "YES",
+                "probabilities_pct": {
+                  "YES": 60,
+                  "NO": 40
+                }
+              },
+              "total_goals": null
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "extra-time goal does not count",
+      "outcome": "correct",
+      "skip_reason": null,
+      "match": {
+        "actual_score": "2-1",
+        "actual_extra_time_score": "1-0",
+        "prematch_forecasts": {
+          "before_lineups": {
+            "schema_version": 1,
+            "variant": "without_odds",
+            "generated_at": "2026-12-16T09:00:00Z",
+            "recorded_at": "2026-12-16T14:59:59Z",
+            "kickoff_at": "2026-12-16T15:00:00Z",
+            "markets": {
+              "result": {
+                "prediction": "DRAW",
+                "probabilities_pct": {
+                  "HOME": 45,
+                  "DRAW": 30,
+                  "AWAY": 25
+                }
+              },
+              "btts": {
+                "prediction": "YES",
+                "probabilities_pct": {
+                  "YES": 60,
+                  "NO": 40
+                }
+              },
+              "total_goals": null
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "postponed, not played",
+      "outcome": null,
+      "skip_reason": null,
+      "match": {
+        "status": "postponed",
+        "actual_result": null,
+        "actual_score": null,
+        "prematch_forecasts": {
+          "before_lineups": {
+            "schema_version": 1,
+            "variant": "without_odds",
+            "generated_at": "2026-12-16T09:00:00Z",
+            "recorded_at": "2026-12-16T14:59:59Z",
+            "kickoff_at": "2026-12-16T15:00:00Z",
+            "markets": {
+              "result": {
+                "prediction": "HOME",
+                "probabilities_pct": {
+                  "HOME": 45,
+                  "DRAW": 30,
+                  "AWAY": 25
+                }
+              },
+              "btts": {
+                "prediction": "YES",
+                "probabilities_pct": {
+                  "YES": 60,
+                  "NO": 40
+                }
+              },
+              "total_goals": null
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "not finished yet",
+      "outcome": null,
+      "skip_reason": null,
+      "match": {
+        "status": "upcoming",
+        "actual_result": null,
+        "actual_score": null,
+        "prematch_forecasts": {
+          "before_lineups": {
+            "schema_version": 1,
+            "variant": "without_odds",
+            "generated_at": "2026-12-16T09:00:00Z",
+            "recorded_at": "2026-12-16T14:59:59Z",
+            "kickoff_at": "2026-12-16T15:00:00Z",
+            "markets": {
+              "result": {
+                "prediction": "HOME",
+                "probabilities_pct": {
+                  "HOME": 45,
+                  "DRAW": 30,
+                  "AWAY": 25
+                }
+              },
+              "btts": {
+                "prediction": "YES",
+                "probabilities_pct": {
+                  "YES": 60,
+                  "NO": 40
+                }
+              },
+              "total_goals": null
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "model picks saved with the consensus",
+      "outcome": "correct",
+      "skip_reason": null,
+      "models": {
+        "KNN": "incorrect",
+        "XGBoost": "correct"
+      },
+      "match": {
+        "prematch_forecasts": {
+          "before_lineups": {
+            "schema_version": 1,
+            "variant": "without_odds",
+            "generated_at": "2026-12-16T09:00:00Z",
+            "recorded_at": "2026-12-16T09:05:00Z",
+            "kickoff_at": "2026-12-16T15:00:00Z",
+            "markets": {
+              "result": {
+                "prediction": "HOME",
+                "probabilities_pct": {
+                  "HOME": 45,
+                  "DRAW": 30,
+                  "AWAY": 25
+                },
+                "models": {
+                  "KNN": "AWAY",
+                  "XGBoost": "HOME",
+                  "MLP": null
+                }
+              },
+              "btts": {
+                "prediction": "YES",
+                "probabilities_pct": {
+                  "YES": 60,
+                  "NO": 40
+                }
+              },
+              "total_goals": null
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "saved model pick differs from the report after the match",
+      "outcome": "incorrect",
+      "skip_reason": null,
+      "models": {
+        "XGBoost": "incorrect"
+      },
+      "match": {
+        "prematch_forecasts": {
+          "before_lineups": {
+            "schema_version": 1,
+            "variant": "without_odds",
+            "generated_at": "2026-12-16T09:00:00Z",
+            "recorded_at": "2026-12-16T09:05:00Z",
+            "kickoff_at": "2026-12-16T15:00:00Z",
+            "markets": {
+              "result": {
+                "prediction": "DRAW",
+                "probabilities_pct": {
+                  "HOME": 45,
+                  "DRAW": 30,
+                  "AWAY": 25
+                },
+                "models": {
+                  "XGBoost": "DRAW"
+                }
+              },
+              "btts": {
+                "prediction": "YES",
+                "probabilities_pct": {
+                  "YES": 60,
+                  "NO": 40
+                }
+              },
+              "total_goals": null
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "latest record decides for every model",
+      "outcome": "correct",
+      "skip_reason": null,
+      "models": {
+        "XGBoost": "incorrect"
+      },
+      "match": {
+        "prematch_forecasts": {
+          "before_lineups": {
+            "schema_version": 1,
+            "variant": "without_odds",
+            "generated_at": "2026-12-16T09:00:00Z",
+            "recorded_at": "2026-12-16T09:05:00Z",
+            "kickoff_at": "2026-12-16T15:00:00Z",
+            "markets": {
+              "result": {
+                "prediction": "HOME",
+                "probabilities_pct": {
+                  "HOME": 45,
+                  "DRAW": 30,
+                  "AWAY": 25
+                },
+                "models": {
+                  "KNN": "HOME",
+                  "XGBoost": "HOME"
+                }
+              },
+              "btts": {
+                "prediction": "YES",
+                "probabilities_pct": {
+                  "YES": 60,
+                  "NO": 40
+                }
+              },
+              "total_goals": null
+            }
+          },
+          "confirmed_lineups": {
+            "schema_version": 1,
+            "variant": "without_odds",
+            "generated_at": "2026-12-16T14:09:00Z",
+            "recorded_at": "2026-12-16T14:10:00Z",
+            "kickoff_at": "2026-12-16T15:00:00Z",
+            "markets": {
+              "result": {
+                "prediction": "HOME",
+                "probabilities_pct": {
+                  "HOME": 45,
+                  "DRAW": 30,
+                  "AWAY": 25
+                },
+                "models": {
+                  "XGBoost": "DRAW"
+                }
+              },
+              "btts": {
+                "prediction": "YES",
+                "probabilities_pct": {
+                  "YES": 60,
+                  "NO": 40
+                }
+              },
+              "total_goals": null
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "latest record without models is not filled from the morning record",
+      "outcome": "correct",
+      "skip_reason": null,
+      "models": {},
+      "match": {
+        "prematch_forecasts": {
+          "before_lineups": {
+            "schema_version": 1,
+            "variant": "without_odds",
+            "generated_at": "2026-12-16T09:00:00Z",
+            "recorded_at": "2026-12-16T09:05:00Z",
+            "kickoff_at": "2026-12-16T15:00:00Z",
+            "markets": {
+              "result": {
+                "prediction": "HOME",
+                "probabilities_pct": {
+                  "HOME": 45,
+                  "DRAW": 30,
+                  "AWAY": 25
+                },
+                "models": {
+                  "XGBoost": "HOME"
+                }
+              },
+              "btts": {
+                "prediction": "YES",
+                "probabilities_pct": {
+                  "YES": 60,
+                  "NO": 40
+                }
+              },
+              "total_goals": null
+            }
+          },
+          "confirmed_lineups": {
+            "schema_version": 1,
+            "variant": "without_odds",
+            "generated_at": "2026-12-16T14:09:00Z",
+            "recorded_at": "2026-12-16T14:10:00Z",
+            "kickoff_at": "2026-12-16T15:00:00Z",
+            "markets": {
+              "result": {
+                "prediction": "HOME",
+                "probabilities_pct": {
+                  "HOME": 45,
+                  "DRAW": 30,
+                  "AWAY": 25
+                }
+              },
+              "btts": {
+                "prediction": "YES",
+                "probabilities_pct": {
+                  "YES": 60,
+                  "NO": 40
+                }
+              },
+              "total_goals": null
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "model picks saved after kickoff",
+      "outcome": null,
+      "skip_reason": "late_record",
+      "models": {},
+      "match": {
+        "prematch_forecasts": {
+          "before_lineups": {
+            "schema_version": 1,
+            "variant": "without_odds",
+            "generated_at": "2026-12-16T09:00:00Z",
+            "recorded_at": "2026-12-16T15:00:01Z",
+            "kickoff_at": "2026-12-16T15:00:00Z",
+            "markets": {
+              "result": {
+                "prediction": "HOME",
+                "probabilities_pct": {
+                  "HOME": 45,
+                  "DRAW": 30,
+                  "AWAY": 25
+                },
+                "models": {
+                  "XGBoost": "HOME"
+                }
+              },
+              "btts": {
+                "prediction": "YES",
+                "probabilities_pct": {
+                  "YES": 60,
+                  "NO": 40
+                }
+              },
+              "total_goals": null
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "model picks without a consensus pick",
+      "outcome": null,
+      "skip_reason": "no_pick",
+      "models": {
+        "XGBoost": "correct"
+      },
+      "match": {
+        "prematch_forecasts": {
+          "before_lineups": {
+            "schema_version": 1,
+            "variant": "without_odds",
+            "generated_at": "2026-12-16T09:00:00Z",
+            "recorded_at": "2026-12-16T09:05:00Z",
+            "kickoff_at": "2026-12-16T15:00:00Z",
+            "markets": {
+              "result": {
+                "prediction": null,
+                "probabilities_pct": {
+                  "HOME": 45,
+                  "DRAW": 30,
+                  "AWAY": 25
+                },
+                "models": {
+                  "XGBoost": "HOME"
+                }
+              },
+              "btts": {
+                "prediction": "YES",
+                "probabilities_pct": {
+                  "YES": 60,
+                  "NO": 40
+                }
+              },
+              "total_goals": null
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "model picks without a 90-minute score",
+      "outcome": null,
+      "skip_reason": "no_score_90",
+      "models": {},
+      "match": {
+        "actual_result": "DRAW",
+        "actual_score": "1-1",
+        "actual_penalty_score": "4-3",
+        "decided_by_penalties": true,
+        "prematch_forecasts": {
+          "before_lineups": {
+            "schema_version": 1,
+            "variant": "without_odds",
+            "generated_at": "2026-12-16T09:00:00Z",
+            "recorded_at": "2026-12-16T09:05:00Z",
+            "kickoff_at": "2026-12-16T15:00:00Z",
+            "markets": {
+              "result": {
+                "prediction": "DRAW",
+                "probabilities_pct": {
+                  "HOME": 45,
+                  "DRAW": 30,
+                  "AWAY": 25
+                },
+                "models": {
+                  "XGBoost": "DRAW"
+                }
+              },
+              "btts": {
+                "prediction": "YES",
+                "probabilities_pct": {
+                  "YES": 60,
+                  "NO": 40
+                }
+              },
+              "total_goals": null
+            }
+          }
+        }
+      }
+    }
+  ]
+}

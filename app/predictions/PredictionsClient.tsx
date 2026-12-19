@@ -12,7 +12,7 @@ import {
 } from "@/app/util/favorites/favorites";
 import { useStoredFavorites } from "@/app/util/favorites/useStoredFavorites";
 import { resolvePredictionMatchResult } from "@/app/util/predictions/matchResult";
-import { settleConsensusResult } from "@/app/util/predictions/marketSettlement";
+import { settleConsensusResult, settleSavedResultPicks } from "@/app/util/predictions/marketSettlement";
 import { consensusRowDisplay } from "./consensusRow";
 import { isFinishedMatchStatus, isUpcomingMatchStatus } from "@/app/util/data/matchStatus";
 
@@ -82,6 +82,25 @@ function sortMatches(matches: PredictionMatch[], sortBy: MatchSort): PredictionM
         return sorted.sort((a, b) => kickoffValue(a) - kickoffValue(b));
     }
     return sorted;
+}
+
+export function SavedPickResult({ saved, prediction, t }: {
+    saved: ReturnType<typeof settleSavedResultPicks>[string] | undefined;
+    prediction: string | null;
+    t: ReturnType<typeof useLanguage>["t"];
+}) {
+    if (!saved || saved.prediction !== prediction) {
+        return <span className="text-xs text-gray-500 dark:text-gray-400">{t("unconfirmed_forecast")}</span>;
+    }
+    return (
+        <span
+            className={`text-xs font-bold ${saved.correct ? "text-emerald-400" : "text-red-400"}`}
+            aria-label={saved.correct ? t("correct") : t("incorrect")}
+            role="img"
+        >
+            <span aria-hidden="true">{saved.correct ? "\u2713" : "\u2717"}</span>
+        </span>
+    );
 }
 
 export default function PredictionsClient({ matches, leagues, teamIds }: PredictionsClientProps) {
@@ -344,6 +363,7 @@ export default function PredictionsClient({ matches, leagues, teamIds }: Predict
                     const score = resultState.regularScore;
                     const penaltyScore = resultState.penaltyScore;
                     const settlement = settleConsensusResult(match);
+                    const savedPicks = settleSavedResultPicks(match);
                     const correct = settlement.status === "unavailable" ? null : settlement.status === "correct";
                     const { consensus: shownConsensus, drawWatch } = consensusRowDisplay(match, isFinished);
                     const unconfirmed = isFinished && settlement.source !== "prematch_record" && Boolean(consensus?.prediction);
@@ -456,11 +476,9 @@ export default function PredictionsClient({ matches, leagues, teamIds }: Predict
                                                         </div>
                                                     </div>
                                                 </div>
-                                                {isFinished && pred.correct != null && (
-                                                    <div className="mt-3 flex justify-end">
-                                                        <span className={`text-xs font-bold ${pred.correct ? "text-emerald-400" : "text-red-400"}`}>
-                                                            {pred.correct ? "\u2713" : "\u2717"}
-                                                        </span>
+                                                {isFinished && (
+                                                    <div className="mt-3 text-right">
+                                                        <SavedPickResult saved={savedPicks[name]} prediction={pred.prediction} t={t} />
                                                     </div>
                                                 )}
                                             </div>
@@ -503,15 +521,7 @@ export default function PredictionsClient({ matches, leagues, teamIds }: Predict
                                                     </td>
                                                     {isFinished && (
                                                         <td className="text-center py-2 px-2">
-                                                            {pred.correct != null && (
-                                                                <span
-                                                                    className={`text-xs font-bold ${pred.correct ? "text-emerald-400" : "text-red-400"}`}
-                                                                    aria-label={pred.correct ? t("correct") : t("incorrect")}
-                                                                    role="img"
-                                                                >
-                                                                    <span aria-hidden="true">{pred.correct ? "\u2713" : "\u2717"}</span>
-                                                                </span>
-                                                            )}
+                                                            <SavedPickResult saved={savedPicks[name]} prediction={pred.prediction} t={t} />
                                                         </td>
                                                     )}
                                                 </tr>
