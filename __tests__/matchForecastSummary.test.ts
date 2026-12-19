@@ -43,7 +43,7 @@ describe("match forecast summary", () => {
 
     it("never promotes a post-kickoff snapshot or an unarchived final report to a pre-match prediction", () => {
         const late = { ...record, recorded_at: record.kickoff_at! };
-        expect(forecastRecords({ before_lineups: late })).toEqual([]);
+        expect(forecastRecords({ prematch_forecasts: { before_lineups: late } })).toEqual([]);
         const old = { predictions: { consensus: { prediction: "HOME", avg_probabilities: { HOME: .7, DRAW: .2, AWAY: .1 } } } } as PredictionMatch;
         expect(reportMarkets(old, "upcoming")?.result?.probabilities_pct?.HOME).toBe(70);
         for (const status of ["finished", "inprogress", "canceled", "postponed"]) expect(reportMarkets(old, status)).toBeNull();

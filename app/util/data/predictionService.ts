@@ -7,8 +7,8 @@ import { isValidYmdDate, isWithinAppDataCutoff, normalizeReportDate, todayYmd } 
 import { PredictionReport, AnalysisReport, PredictionMatch, ModelAccuracy, ModelPrediction, ConsensusPrediction, MatchResult } from "@/types/predictions";
 import type { MatchEventSnapshot, MatchEventsArtifact, MatchTimelineEvent } from "@/types/matchEvents";
 import type { MatchLineupPlayer, MatchLineupSide, MatchLineupSnapshot, MatchLineupsArtifact, MatchPlayerOfTheMatch, MatchTopRatedPlayer } from "@/types/matchLineups";
-import { normalizePredictionMatchResult, predictionCorrectness } from "@/app/util/predictions/matchResult";
-import { settleConsensusResult } from "@/app/util/predictions/marketSettlement";
+import { normalizePredictionMatchResult } from "@/app/util/predictions/matchResult";
+import { consensusSkipReason, settleConsensusResult, settleSavedResultPicks, type AccuracySkipReason } from "@/app/util/predictions/marketSettlement";
 
 type RawPredictionMatch = Omit<PredictionMatch, "predictions"> & {
     predictions: Record<string, ModelPrediction>;
@@ -28,9 +28,13 @@ interface AccuracyHistoryModelStats {
 interface AccuracyHistoryDate {
     date: string;
     models: Record<string, AccuracyHistoryModelStats>;
+    skipped?: Partial<Record<AccuracySkipReason, number>>;
 }
 
+const ACCURACY_HISTORY_SCHEMA = 2;
+
 interface AccuracyHistoryArtifact {
+    schema_version?: number;
     generated_at?: string;
     dates: AccuracyHistoryDate[];
 }
@@ -1009,7 +1013,7 @@ export const listAllReportDates = cache((): string[] => collectReportDates());
 export const loadAccuracyHistory = cache((): AccuracyHistoryArtifact | null => {
     for (const filePath of accuracyHistoryPaths()) {
         const artifact = readJson<AccuracyHistoryArtifact>(filePath);
-        if (!artifact?.dates?.length) continue;
+        if (artifact?.schema_version !== ACCURACY_HISTORY_SCHEMA || !artifact.dates?.length) continue;
         return {
             ...artifact,
             dates: artifact.dates
@@ -1082,50 +1086,25 @@ export function getMatchesByLeague(report: PredictionReport, league: string): Pr
 }
 
 export function getModelAccuracySummary(report: PredictionReport): Record<string, ModelAccuracy> {
-    return computeModelAccuracy(report.matches);
+    const summary: Record<string, ModelAccuracy> = {};
+    for (const match of report.matches) {
+        for (const [model, { correct }] of Object.entries(settleSavedResultPicks(match))) {
+            const row = summary[model] ??= { correct: 0, incorrect: 0, total: 0, accuracy_pct: 0 };
+            row[correct ? "correct" : "incorrect"]++;
+            row.total++;
+        }
+    }
+    for (const row of Object.values(summary)) row.accuracy_pct = roundPercent(row.correct / row.total);
+    return summary;
 }
 
-function computeModelAccuracy(matches: PredictionMatch[]): Record<string, ModelAccuracy> {
-    const modelNames = new Set<string>();
-
+export function summarizeAccuracySkips(matches: PredictionMatch[]): Partial<Record<AccuracySkipReason, number>> {
+    const skips: Partial<Record<AccuracySkipReason, number>> = {};
     for (const match of matches) {
-        for (const model of Object.keys(match.predictions ?? {})) {
-            modelNames.add(model);
-        }
+        const reason = consensusSkipReason(match);
+        if (reason) skips[reason] = (skips[reason] ?? 0) + 1;
     }
-
-    const result: Record<string, ModelAccuracy> = {};
-    const orderedModelNames = [
-        ...Array.from(modelNames).filter((model) => model !== "consensus").sort(),
-        ...(modelNames.has("consensus") ? ["consensus"] : []),
-    ];
-
-    for (const model of orderedModelNames) {
-        let correct = 0;
-        let total = 0;
-
-        for (const match of matches) {
-            const predData = model === "consensus"
-                ? match.predictions.consensus
-                : match.predictions[model];
-            const resolved = predictionCorrectness(predData?.prediction, match);
-            if (resolved === null) continue;
-
-            total++;
-            if (resolved) correct++;
-        }
-
-        if (total > 0) {
-            result[model] = {
-                correct,
-                incorrect: Math.max(0, total - correct),
-                total,
-                accuracy_pct: Math.round((correct / total) * 1000) / 10,
-            };
-        }
-    }
-
-    return result;
+    return skips;
 }
 
 export function computeConsensusAccuracy(matches: PredictionMatch[]): ModelAccuracy {
@@ -1253,6 +1232,7 @@ export function computeAccuracyOverTime(dates?: string[]): AccuracyOverTimePoint
         const history = loadAccuracyHistory();
         if (history?.dates?.length) {
             for (const row of history.dates) {
+                if (Object.keys(row.models).length === 0) continue;
                 for (const [model, acc] of Object.entries(row.models)) {
                     addAccuracyStats(running, model, acc);
                 }
@@ -1268,7 +1248,9 @@ export function computeAccuracyOverTime(dates?: string[]): AccuracyOverTimePoint
         const report = loadPredictionReport(date);
         if (!report) continue;
 
-        for (const [model, acc] of Object.entries(getModelAccuracySummary(report))) {
+        const accuracy = Object.entries(getModelAccuracySummary(report));
+        if (accuracy.length === 0) continue;
+        for (const [model, acc] of accuracy) {
             addAccuracyStats(running, model, acc);
         }
 
@@ -1279,50 +1261,32 @@ export function computeAccuracyOverTime(dates?: string[]): AccuracyOverTimePoint
 
 export interface ResultTypeBreakdown {
     model: string;
-    HOME: number;
-    DRAW: number;
-    AWAY: number;
+    HOME: number | null;
+    DRAW: number | null;
+    AWAY: number | null;
 }
 
 export function computeResultTypeAccuracy(dates: string[]): ResultTypeBreakdown[] {
-    const stats: Record<string, Record<"HOME" | "DRAW" | "AWAY", { correct: number; total: number }>> = {};
+    const byModel: Record<string, Record<MatchResult, { correct: number; total: number }>> = {};
 
     for (const date of dates) {
-        const report = loadPredictionReport(date);
-        if (!report) continue;
-
-        for (const match of report.matches) {
-            const actual = match.actual_result;
-            if (!actual || (actual !== "HOME" && actual !== "DRAW" && actual !== "AWAY")) continue;
-
-            for (const [model, pred] of Object.entries(match.predictions)) {
-                if (model === "consensus") continue;
-                const p = pred as ModelPrediction;
-                if (!p.prediction) continue;
-
-                if (!stats[model]) {
-                    stats[model] = {
-                        HOME: { correct: 0, total: 0 },
-                        DRAW: { correct: 0, total: 0 },
-                        AWAY: { correct: 0, total: 0 },
-                    };
-                }
-                stats[model][actual].total++;
-                if (predictionCorrectness(p.prediction, match)) stats[model][actual].correct++;
+        for (const match of loadPredictionReport(date)?.matches ?? []) {
+            for (const [model, { actual, correct }] of Object.entries(settleSavedResultPicks(match))) {
+                byModel[model] ??= {
+                    HOME: { correct: 0, total: 0 },
+                    DRAW: { correct: 0, total: 0 },
+                    AWAY: { correct: 0, total: 0 },
+                };
+                byModel[model][actual].total++;
+                if (correct) byModel[model][actual].correct++;
             }
         }
     }
 
-    const result: ResultTypeBreakdown[] = [];
-    for (const [model, perType] of Object.entries(stats)) {
-        result.push({
-            model,
-            HOME: perType.HOME.total > 0 ? Math.round((perType.HOME.correct / perType.HOME.total) * 1000) / 10 : 0,
-            DRAW: perType.DRAW.total > 0 ? Math.round((perType.DRAW.correct / perType.DRAW.total) * 1000) / 10 : 0,
-            AWAY: perType.AWAY.total > 0 ? Math.round((perType.AWAY.correct / perType.AWAY.total) * 1000) / 10 : 0,
-        });
-    }
-    return result.sort((a, b) => a.model.localeCompare(b.model));
+    const share = ({ correct, total }: { correct: number; total: number }) => total > 0 ? roundPercent(correct / total) : null;
+    return Object.entries(byModel)
+        .sort(([a], [b]) => Number(a === "consensus") - Number(b === "consensus") || a.localeCompare(b))
+        .map(([model, row]) => ({ model, HOME: share(row.HOME), DRAW: share(row.DRAW), AWAY: share(row.AWAY) }));
 }
 
 export function aggregateAccuracy(dates?: string[]): Record<string, ModelAccuracy> {

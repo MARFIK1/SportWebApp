@@ -169,12 +169,12 @@ export default function ModelComparisonCharts({ comparison, accuracyOverTime, re
     const overtimeModelOptions = useMemo(
         () => {
             const latestPoint = accuracyOverTime[accuracyOverTime.length - 1];
-            return Array.from(new Set(accuracyOverTime.flatMap((p) => Object.keys(p).filter((k) => k !== "date" && k !== "consensus"))))
+            return Array.from(new Set(accuracyOverTime.flatMap((p) => Object.keys(p).filter((k) => k !== "date"))))
                 .sort((a, b) => {
                     const byAccuracy = pointValue(latestPoint, b) - pointValue(latestPoint, a);
                     return byAccuracy !== 0 ? byAccuracy : a.localeCompare(b);
                 })
-                .slice(0, 9);
+                .slice(0, 10);
         },
         [accuracyOverTime]
     );
@@ -288,6 +288,13 @@ export default function ModelComparisonCharts({ comparison, accuracyOverTime, re
                                     </BarChart>
                                 </ResponsiveContainer>
                             </ChartViewport>
+                        )}
+
+                        {((activeTab === "overtime" && accuracyOverTime.length === 0) ||
+                            (activeTab === "resulttype" && resultTypeBreakdown.length === 0)) && (
+                            <div className="flex h-full items-center justify-center rounded-xl border border-dashed border-gray-200 text-sm text-gray-500 dark:border-gray-800 dark:text-gray-400">
+                                {t("no_settled_forecasts")}
+                            </div>
                         )}
 
                         {activeTab === "overtime" && accuracyOverTime.length > 0 && (

@@ -175,6 +175,7 @@ export interface PredictionMatch {
 interface RecordedMarket {
     prediction: number | string | null;
     probabilities_pct: Record<string, number> | null;
+    models?: Record<string, number | string | null>;
 }
 
 export interface PrematchForecast {
