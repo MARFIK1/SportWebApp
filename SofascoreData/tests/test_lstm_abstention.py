@@ -84,7 +84,7 @@ class LSTMAbstentionTests(unittest.TestCase):
 
 
 class AbstainedReportTests(unittest.TestCase):
-    def test_report_skips_abstained_lstm_for_1x2_btts_and_model_accuracy(self):
+    def test_report_skips_abstained_lstm_for_1x2_and_btts(self):
         import predict_today
 
         abstained = {"abstained": True, "abstain_reason": LSTM_INSUFFICIENT_ROW_HISTORY}
@@ -113,11 +113,6 @@ class AbstainedReportTests(unittest.TestCase):
         self.assertEqual(payload["consensus"]["abstained_models"], ["LSTM"])
         self.assertEqual(sorted(payload["market_predictions"]["btts"]["models"]), ["LightGBM"])
         self.assertEqual(payload["market_predictions"]["btts"]["consensus"]["abstained_models"], ["LSTM"])
-
-        match = {"status": "finished", "actual_result": "HOME", **payload}
-        accuracy = predict_today.calculate_model_accuracy([match])
-        self.assertNotIn("LSTM", accuracy)
-        self.assertEqual(accuracy["LightGBM"]["total"], 1)
 
 
 if __name__ == "__main__":

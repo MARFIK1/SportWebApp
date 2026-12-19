@@ -74,6 +74,7 @@ function marketPredictions(f) {
 function prematchRecord(f) {
     const market = (prediction, probabilities_pct) => ({
         prediction, probabilities_pct, artifact_id: f.artifact, release_id: "fixture-v1", model_context: f.context,
+        models: { "Fixture model": prediction },
     });
     return {
         schema_version: 1,

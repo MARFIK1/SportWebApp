@@ -4,6 +4,7 @@ import path from "path";
 import { fileURLToPath } from "url";
 import modelArtifactId from "./lib/model-artifact-id.cjs";
 import snapshotHelpers from "./lib/prebuild-snapshot.cjs";
+import prematchAccuracy from "./lib/prematch-accuracy.cjs";
 
 const { artifactIdentityFromManifestBytes } = modelArtifactId;
 const {
@@ -51,6 +52,7 @@ const MATCH_FIELDS = new Set([
     "event_id", "home_team", "away_team", "home_team_id", "away_team_id",
     "home_score", "away_score", "home_score_ht", "away_score_ht",
     "home_score_pen", "away_score_pen", "home_score_et", "away_score_et",
+    "home_score_normaltime", "away_score_normaltime",
     "status", "date", "time", "round", "season", "source_competition",
     "odds_home_win", "odds_draw", "odds_away_win",
     "odds_home_prob", "odds_draw_prob", "odds_away_prob", "odds_overround",
@@ -897,10 +899,14 @@ function auditPredictionModelReleases(reportsDir, activeModels, referenceYmd) {
     return audit;
 }
 
+function isDailyReportMatch(match) {
+    return !`${match?.comp_type}/${match?.league}`.toLowerCase().replace(/\\/g, "/").includes("/int_friendly_games");
+}
+
 function buildAccuracyHistory(srcReports) {
     const rows = [];
     if (!fs.existsSync(srcReports)) {
-        return { generated_at: new Date().toISOString(), dates: rows };
+        return { schema_version: 2, generated_at: new Date().toISOString(), dates: rows };
     }
 
     const entries = fs.readdirSync(srcReports, { withFileTypes: true })
@@ -909,26 +915,15 @@ function buildAccuracyHistory(srcReports) {
 
     for (const entry of entries) {
         const report = readPredictionReportForHistory(path.join(srcReports, entry.name));
-        const modelAccuracy = report?.summary?.model_accuracy;
-        if (!modelAccuracy || typeof modelAccuracy !== "object") continue;
-
-        const models = {};
-        for (const [model, stats] of Object.entries(modelAccuracy)) {
-            const correct = Number(stats?.correct ?? 0);
-            const total = Number(stats?.total ?? 0);
-            const incorrect = Number(stats?.incorrect ?? Math.max(0, total - correct));
-            if (!Number.isFinite(correct) || !Number.isFinite(incorrect) || !Number.isFinite(total) || total <= 0) {
-                continue;
-            }
-            models[model] = { correct, incorrect, total };
-        }
-
-        if (Object.keys(models).length > 0) {
-            rows.push({ date: entry.name, models });
+        const matches = Array.isArray(report?.matches) ? report.matches : [];
+        const { models, skipped } = prematchAccuracy.dayAccuracy(matches.filter(isDailyReportMatch));
+        if (Object.keys(models).length > 0 || Object.keys(skipped).length > 0) {
+            rows.push({ date: entry.name, models, skipped });
         }
     }
 
     return {
+        schema_version: 2,
         generated_at: new Date().toISOString(),
         dates: rows,
     };
@@ -939,6 +934,11 @@ function writeAccuracyHistory(srcReports, outModelsDir) {
     ensureDir(outModelsDir);
     writeJsonFile(path.join(outModelsDir, "accuracy_history.json"), history);
     console.log("accuracy_history.json written (" + history.dates.length + " dates)");
+    const skipped = {};
+    for (const row of history.dates) {
+        for (const [reason, count] of Object.entries(row.skipped)) skipped[reason] = (skipped[reason] ?? 0) + count;
+    }
+    if (Object.keys(skipped).length > 0) console.log("left out of accuracy: " + JSON.stringify(skipped));
 }
 
 console.log("prebuild: writing trimmed data to " + OUT_DIR + "\n");

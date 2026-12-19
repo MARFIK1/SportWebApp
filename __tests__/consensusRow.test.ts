@@ -1,4 +1,7 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { consensusRowDisplay } from "@/app/predictions/consensusRow";
+import { SavedPickResult } from "@/app/predictions/PredictionsClient";
 import type { PredictionMatch } from "@/types/predictions";
 
 const drawLeaning = {
@@ -28,6 +31,18 @@ const match = (withRecord: boolean) => ({
         },
     } : undefined,
 }) as unknown as PredictionMatch;
+
+describe("SavedPickResult", () => {
+    const render = (prediction: string, saved?: { prediction: string; actual: "HOME"; correct: boolean }) =>
+        renderToStaticMarkup(createElement(SavedPickResult, { saved, prediction, t: (key: string) => key } as Parameters<typeof SavedPickResult>[0]));
+
+    it("marks a model pick only when the same pick was saved before kickoff", () => {
+        expect(render("HOME", { prediction: "HOME", actual: "HOME", correct: true })).toContain('aria-label="correct"');
+        expect(render("DRAW", { prediction: "DRAW", actual: "HOME", correct: false })).toContain('aria-label="incorrect"');
+        expect(render("HOME", { prediction: "DRAW", actual: "HOME", correct: false })).toContain("unconfirmed_forecast");
+        expect(render("HOME")).toContain("unconfirmed_forecast");
+    });
+});
 
 describe("consensusRowDisplay", () => {
     it("shows only the recorded forecast without report agreement or draw watch", () => {

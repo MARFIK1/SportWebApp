@@ -57,6 +57,20 @@ Current `without_odds` summary from `SofascoreData/data/models/comparison_summar
 
 `npm run diagnostics:models` produces the compatibility `without_odds` report. The current local sample contains 63 reports and 1875 finished matches from `2026-03-01` to `2026-05-14`; the `with_odds` variant is available for 788 of them (42% coverage), so variant results must be compared on an explicitly paired sample.
 
+`Live Accuracy` in this table was measured on reports that do not confirm when a forecast was saved, so it is a historical comparison of models, not the accuracy of forecasts saved before kickoff.
+
+### Accuracy Of Saved Forecasts
+
+The accuracy shown in the app, written to `summary.model_accuracy` and exported by `prebuild` counts a match only when:
+
+- `prematch_forecasts` holds a `without_odds` record saved strictly before every known kickoff time (the one in the record and the one in the report),
+- the latest such record contains a 1X2 pick,
+- the score after 90 minutes is known.
+
+Extra time and shootouts do not count: a 2-1 win with an extra-time goal is a draw after 90 minutes. If extra time was played and its goals are missing or do not add up with the final score, the match is left out.
+
+Other finished matches are left out of both hits and total; `summary.accuracy_skipped` gives the reason (`no_record`, `late_record`, `unverified_record`, `no_pick`, `no_score_90`). These counts describe the consensus. A single model is counted only in matches where that same latest record holds its pick, so models can have fewer matches than the consensus.
+
 ## Prediction Outputs
 
 Daily reports can contain two prediction bundles:
@@ -118,8 +132,10 @@ For new forecasts, a match can have two optional `prematch_forecasts` entries:
 `before_lineups` and `confirmed_lineups`. Each contains the first recorded
 odds-free consensus for 1X2 (`result`), BTTS and total goals at that stage,
 its event ID, UTC generation/recording/kickoff times and the model artifact
-used for each market. Classification probabilities are percentages; total
-goals is a predicted count. A missing market is `null`, not zero. The stage
+used for each market. `models` in each market holds the pick of every model
+that did not abstain; records saved before this field was added do not have it
+and are never completed later. Classification probabilities are percentages;
+total goals is a predicted count. A missing market is `null`, not zero. The stage
 describes lineup availability; `model_context` says whether a market used it.
 
 Only a fresh run recorded before a known kickoff can create a version.
@@ -280,7 +296,7 @@ The frontend does not deploy the full raw dataset. `scripts/prebuild.mjs` prepar
 - recent daily reports
 - model comparison artifacts
 - model diagnostics
-- accuracy history for dashboard charts
+- accuracy history for dashboard charts, counted again from pre-match records rather than copied from report summaries
 - automation status/log summaries for `/admin`
 
 The app reads `.data/` first and falls back to `SofascoreData/data/` during local development.

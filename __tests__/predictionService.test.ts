@@ -53,7 +53,7 @@ interface TestPredictionReport {
     }>;
 }
 
-function report(date: string, accuracy: Record<string, ModelAccuracy>, matches: Array<{ actual: MatchResult; predictions: Record<string, string> }> = []): TestPredictionReport {
+function report(date: string, accuracy: Record<string, ModelAccuracy>, matches: Array<{ actual: MatchResult; predictions: Record<string, string>; saved?: Record<string, string> }> = []): TestPredictionReport {
     const scoreForResult = (result: MatchResult): string => {
         if (result === "HOME") return "1-0";
         if (result === "AWAY") return "0-1";
@@ -87,6 +87,16 @@ function report(date: string, accuracy: Record<string, ModelAccuracy>, matches: 
             actual_cards: null,
             actual_corners: null,
             referee_name: null,
+            ...(m.predictions.consensus ? {
+                prematch_forecasts: {
+                    before_lineups: {
+                        variant: "without_odds",
+                        recorded_at: `${date}T08:00:00Z`,
+                        kickoff_at: `${date}T15:00:00Z`,
+                        markets: { result: { prediction: m.predictions.consensus, probabilities_pct: null, models: m.saved }, btts: null, total_goals: null },
+                    },
+                },
+            } : {}),
             predictions: Object.fromEntries(
                 Object.entries(m.predictions).map(([model, pred]) => [
                     model,
@@ -99,10 +109,10 @@ function report(date: string, accuracy: Record<string, ModelAccuracy>, matches: 
     };
 }
 
-function modelResultMatches(model: string, correct: number, total: number): Array<{ actual: MatchResult; predictions: Record<string, string> }> {
+function settledMatches(correct: number, total: number): Array<{ actual: MatchResult; predictions: Record<string, string> }> {
     return Array.from({ length: total }, (_, index) => ({
         actual: "HOME" as MatchResult,
-        predictions: { [model]: index < correct ? "HOME" : "AWAY" },
+        predictions: { consensus: index < correct ? "HOME" : "AWAY", LightGBM: "HOME" },
     }));
 }
 
@@ -133,10 +143,10 @@ describe("aggregateAccuracy", () => {
     it("sums correct/incorrect/total across dates and recomputes pct", () => {
         const r1 = report("2025-01-01", {
             LightGBM: { correct: 5, incorrect: 5, total: 10, accuracy_pct: 50 },
-        }, modelResultMatches("LightGBM", 5, 10));
+        }, settledMatches(5, 10));
         const r2 = report("2025-01-02", {
             LightGBM: { correct: 8, incorrect: 2, total: 10, accuracy_pct: 80 },
-        }, modelResultMatches("LightGBM", 8, 10));
+        }, settledMatches(8, 10));
         mockedFs.readFileSync.mockImplementation((fp: unknown) => {
             const s = String(fp);
             if (s.includes("2025-01-01")) return JSON.stringify(r1);
@@ -145,10 +155,10 @@ describe("aggregateAccuracy", () => {
         });
 
         const result = aggregateAccuracy(["2025-01-01", "2025-01-02"]);
-        expect(result.LightGBM.correct).toBe(13);
-        expect(result.LightGBM.incorrect).toBe(7);
-        expect(result.LightGBM.total).toBe(20);
-        expect(result.LightGBM.accuracy_pct).toBe(65);
+        expect(result.consensus.correct).toBe(13);
+        expect(result.consensus.incorrect).toBe(7);
+        expect(result.consensus.total).toBe(20);
+        expect(result.consensus.accuracy_pct).toBe(65);
     });
 
     it("ignores dates with no report", () => {
@@ -166,9 +176,10 @@ describe("aggregateAccuracy", () => {
             const s = String(fp);
             if (s.includes("accuracy_history.json")) {
                 return JSON.stringify({
+                    schema_version: 2,
                     dates: [
-                        { date: "2025-01-01", models: { LightGBM: { correct: 5, incorrect: 5, total: 10 } } },
-                        { date: "2025-01-02", models: { LightGBM: { correct: 10, incorrect: 0, total: 10 } } },
+                        { date: "2025-01-01", models: { consensus: { correct: 5, incorrect: 5, total: 10 } } },
+                        { date: "2025-01-02", models: { consensus: { correct: 10, incorrect: 0, total: 10 } } },
                     ],
                 });
             }
@@ -176,7 +187,7 @@ describe("aggregateAccuracy", () => {
         });
 
         const result = aggregateAccuracy();
-        expect(result.LightGBM).toMatchObject({
+        expect(result.consensus).toMatchObject({
             correct: 15,
             incorrect: 5,
             total: 20,
@@ -189,10 +200,10 @@ describe("computeAccuracyOverTime", () => {
     it("returns cumulative accuracy per model per date", () => {
         const r1 = report("2025-01-01", {
             LightGBM: { correct: 5, incorrect: 5, total: 10, accuracy_pct: 50 },
-        }, modelResultMatches("LightGBM", 5, 10));
+        }, settledMatches(5, 10));
         const r2 = report("2025-01-02", {
             LightGBM: { correct: 10, incorrect: 0, total: 10, accuracy_pct: 100 },
-        }, modelResultMatches("LightGBM", 10, 10));
+        }, settledMatches(10, 10));
         mockedFs.readFileSync.mockImplementation((fp: unknown) => {
             const s = String(fp);
             if (s.includes("2025-01-01")) return JSON.stringify(r1);
@@ -202,8 +213,8 @@ describe("computeAccuracyOverTime", () => {
 
         const result = computeAccuracyOverTime(["2025-01-01", "2025-01-02"]);
         expect(result).toHaveLength(2);
-        expect(result[0]).toMatchObject({ date: "2025-01-01", LightGBM: 50 });
-        expect(result[1]).toMatchObject({ date: "2025-01-02", LightGBM: 75 });
+        expect(result[0]).toMatchObject({ date: "2025-01-01", consensus: 50 });
+        expect(result[1]).toMatchObject({ date: "2025-01-02", consensus: 75 });
     });
 
     it("uses compact accuracy history when dates are omitted", () => {
@@ -211,9 +222,10 @@ describe("computeAccuracyOverTime", () => {
             const s = String(fp);
             if (s.includes("accuracy_history.json")) {
                 return JSON.stringify({
+                    schema_version: 2,
                     dates: [
-                        { date: "2025-01-01", models: { LightGBM: { correct: 5, incorrect: 5, total: 10 } } },
-                        { date: "2025-01-02", models: { LightGBM: { correct: 10, incorrect: 0, total: 10 } } },
+                        { date: "2025-01-01", models: { consensus: { correct: 5, incorrect: 5, total: 10 } } },
+                        { date: "2025-01-02", models: { consensus: { correct: 10, incorrect: 0, total: 10 } } },
                     ],
                 });
             }
@@ -222,36 +234,25 @@ describe("computeAccuracyOverTime", () => {
 
         const result = computeAccuracyOverTime();
         expect(result).toHaveLength(2);
-        expect(result[0]).toMatchObject({ date: "2025-01-01", LightGBM: 50 });
-        expect(result[1]).toMatchObject({ date: "2025-01-02", LightGBM: 75 });
+        expect(result[0]).toMatchObject({ date: "2025-01-01", consensus: 50 });
+        expect(result[1]).toMatchObject({ date: "2025-01-02", consensus: 75 });
     });
 });
 
 describe("computeResultTypeAccuracy", () => {
-    it("breaks down accuracy per actual result type", () => {
-        const r1 = report("2025-01-01", { LightGBM: { correct: 0, incorrect: 0, total: 0, accuracy_pct: 0 } }, [
-            { actual: "HOME", predictions: { LightGBM: "HOME" } },
-            { actual: "HOME", predictions: { LightGBM: "DRAW" } },
-            { actual: "DRAW", predictions: { LightGBM: "DRAW" } },
-            { actual: "AWAY", predictions: { LightGBM: "HOME" } },
+    it("breaks down the saved picks per actual result and leaves an empty class without a percentage", () => {
+        const r1 = report("2025-01-01", {}, [
+            { actual: "HOME", predictions: { consensus: "HOME", LightGBM: "HOME" }, saved: { LightGBM: "AWAY" } },
+            { actual: "HOME", predictions: { consensus: "DRAW", LightGBM: "HOME" }, saved: { LightGBM: "HOME" } },
+            { actual: "DRAW", predictions: { consensus: "HOME", LightGBM: "HOME" } },
+            { actual: "AWAY", predictions: { LightGBM: "AWAY" } },
         ]);
         mockedFs.readFileSync.mockReturnValue(JSON.stringify(r1));
 
-        const result = computeResultTypeAccuracy(["2025-01-01"]);
-        const lgbm = result.find((r) => r.model === "LightGBM")!;
-        expect(lgbm.HOME).toBe(50);
-        expect(lgbm.DRAW).toBe(100);
-        expect(lgbm.AWAY).toBe(0);
-    });
-
-    it("skips consensus model", () => {
-        const r1 = report("2025-01-01", { consensus: { correct: 0, incorrect: 0, total: 0, accuracy_pct: 0 } }, [
-            { actual: "HOME", predictions: { consensus: "HOME" } },
+        expect(computeResultTypeAccuracy(["2025-01-01"])).toEqual([
+            { model: "LightGBM", HOME: 50, DRAW: null, AWAY: null },
+            { model: "consensus", HOME: 50, DRAW: 0, AWAY: null },
         ]);
-        mockedFs.readFileSync.mockReturnValue(JSON.stringify(r1));
-
-        const result = computeResultTypeAccuracy(["2025-01-01"]);
-        expect(result.find((r) => r.model === "consensus")).toBeUndefined();
     });
 });
 

@@ -1,10 +1,9 @@
-import type { PredictionMatch } from "@/types/predictions";
 import { getServerLocale } from "@/app/util/i18n/getLocale";
 import { getTranslations } from "@/app/util/i18n/translations";
-import { forecastRecords } from "./prematchSummary";
+import { forecastRecords, type ForecastedMatch } from "./prematchSummary";
 
-export default async function PrematchForecastHistory({ history }: { history: PredictionMatch["prematch_forecasts"] }) {
-    const records = forecastRecords(history);
+export default async function PrematchForecastHistory({ match }: { match: ForecastedMatch | null | undefined }) {
+    const records = forecastRecords(match);
     if (!records.length) return null;
     const locale = await getServerLocale();
     const t = getTranslations(locale);

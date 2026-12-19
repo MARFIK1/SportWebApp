@@ -23,6 +23,8 @@ _MATCH_SCORE_FIELDS = (
     'away_score_ht',
     'home_score_et',
     'away_score_et',
+    'home_score_normaltime',
+    'away_score_normaltime',
     'home_score_pen',
     'away_score_pen',
     'result',
@@ -63,6 +65,35 @@ def _first_score_value(score_obj, keys):
         if value is not None:
             return value
     return None
+
+
+def extract_normal_time_score(event):
+    home, away = (
+        _first_score_value(event.get(key), ['normaltime', 'normalTime', 'regularTime'])
+        for key in ('homeScore', 'awayScore')
+    )
+    if home is None or away is None:
+        return {}
+    return {'home_score_normaltime': home, 'away_score_normaltime': away}
+
+
+def score_without_shootout(score, penalties):
+    """Take the shootout out of a score that includes it.
+
+    A shootout never ends level, so only an uneven score can include it, and the goals left must be level.
+    """
+    goals = (score[0] - penalties[0], score[1] - penalties[1])
+    return goals if score[0] != score[1] and goals[0] == goals[1] >= 0 else score
+
+
+def confirm_start(start_timestamp):
+    """Evidence that Sofascore itself gave this start for this match, so an older local copy cannot replace it."""
+    return {'start_timestamp': start_timestamp, 'confirmed_at': time.time()}
+
+
+def newest_start_confirmation(*matches):
+    confirmations = [match['start_confirmation'] for match in matches if match.get('start_confirmation')]
+    return max(confirmations, key=lambda confirmation: confirmation['confirmed_at'], default=None)
 
 
 def extract_match_data(match):
@@ -107,6 +138,9 @@ def extract_match_data(match):
     if home_pen is not None or away_pen is not None:
         data['home_score_pen'] = home_pen
         data['away_score_pen'] = away_pen
+    data.update(extract_normal_time_score(match))
+    if data['start_timestamp'] not in (None, ''):
+        data['start_confirmation'] = confirm_start(data['start_timestamp'])
 
     return data
 
@@ -422,6 +456,10 @@ def _merge_missing_fields(target, source, include_primary_scores=True):
     for key in ('match_events', 'match_lineups'):
         if not merged.get(key) and source.get(key):
             merged[key] = source[key]
+
+    confirmation = newest_start_confirmation(target, source)
+    if confirmation:
+        merged['start_confirmation'] = confirmation
 
     return merged
 

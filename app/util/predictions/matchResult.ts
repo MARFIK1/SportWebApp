@@ -66,6 +66,17 @@ function subtractScorePair(score: ScorePair | null, subtract: ScorePair | null):
     return { home: score.home - subtract.home, away: score.away - subtract.away };
 }
 
+function sameScore(a: ScorePair | null, b: ScorePair): boolean {
+    return a?.home === b.home && a.away === b.away;
+}
+
+function goalsPair(...values: Parameters<typeof scorePairFromValues>): ScorePair | null {
+    const pair = scorePairFromValues(...values);
+    return pair && [pair.home, pair.away].every((goals) => Number.isInteger(goals) && goals >= 0) ? pair : null;
+}
+
+const hasValue = (value: unknown) => value != null && value !== "";
+
 export function resultFromScorePair(score: ScorePair | null): MatchResult | null {
     if (!score) return null;
     if (score.home > score.away) return "HOME";
@@ -83,20 +94,29 @@ function penaltyWinner(score: ScorePair | null): MatchResult | null {
     return result === "DRAW" ? null : result;
 }
 
+/** A shootout never ends level, so only an uneven score can include it, and the goals left must be level. */
 export function deriveRegularScore(score: ScorePair | null, penaltyScore: ScorePair | null): ScorePair | null {
-    if (!score) return null;
-    if (
-        hasPenaltyShootoutScore(penaltyScore) &&
-        penaltyScore &&
-        score.home >= penaltyScore.home &&
-        score.away >= penaltyScore.away
-    ) {
-        return {
-            home: score.home - penaltyScore.home,
-            away: score.away - penaltyScore.away,
-        };
+    const goals = subtractScorePair(score, penaltyScore);
+    return goals && score?.home !== score?.away && goals.home === goals.away ? goals : score;
+}
+
+// The same rules are in SofascoreData/sofascore/forecast_history.py and scripts/lib/prematch-accuracy.cjs.
+// normalTimeScore stays null when extra time was played but the 90-minute score is unknown or contradictory.
+function splitExtraTime(
+    finalScore: ScorePair | null,
+    reportedNormalTime: ScorePair | null,
+    extraTimeScore: ScorePair | null,
+    extraTimePlayed: boolean,
+): Pick<ResolvedMatchResult, "normalTimeScore" | "wentToExtraTime"> {
+    if (!reportedNormalTime) {
+        return { normalTimeScore: subtractScorePair(finalScore, extraTimeScore), wentToExtraTime: extraTimePlayed };
     }
-    return score;
+    const laterGoals = subtractScorePair(finalScore, reportedNormalTime);
+    const matches = laterGoals !== null && (!extraTimeScore || sameScore(laterGoals, extraTimeScore));
+    return {
+        normalTimeScore: matches ? reportedNormalTime : null,
+        wentToExtraTime: extraTimePlayed || !sameScore(finalScore, reportedNormalTime),
+    };
 }
 
 export function resolvePredictionMatchResult(match: PredictionMatch): ResolvedMatchResult {
@@ -119,10 +139,13 @@ export function resolvePredictionMatchResult(match: PredictionMatch): ResolvedMa
     const penaltyScore = parseScorePair(match.actual_penalty_score);
     const regularScore = deriveRegularScore(parseScorePair(match.actual_score), penaltyScore);
     const extraTimeScore = parseScorePair(match.actual_extra_time_score)
-        ?? scorePairFromValues(match.home_score_et, match.away_score_et);
-    const normalTimeScore = parseScorePair(match.actual_normal_time_score)
-        ?? subtractScorePair(regularScore, extraTimeScore);
-    const wentToExtraTime = extraTimeScore !== null;
+        ?? goalsPair(match.home_score_et, match.away_score_et);
+    const { normalTimeScore, wentToExtraTime } = splitExtraTime(
+        regularScore,
+        parseScorePair(match.actual_normal_time_score),
+        extraTimeScore,
+        [match.actual_extra_time_score, match.home_score_et, match.away_score_et].some(hasValue),
+    );
     const decidedByPenalties = Boolean(match.decided_by_penalties || penaltyWinner(penaltyScore));
     const scoreResult = resultFromScorePair(regularScore);
     const predictionResult = regularScore
@@ -186,15 +209,20 @@ export function resolveSofascoreMatchResult(
     const predictionState = predictionMatch ? resolvePredictionMatchResult(predictionMatch) : null;
     const rawPenaltyScore = scorePairFromValues(match.home_score_pen, match.away_score_pen);
     const penaltyScore = predictionState?.penaltyScore ?? rawPenaltyScore;
-    const rawExtraTimeScore = scorePairFromValues(match.home_score_et, match.away_score_et);
+    const rawExtraTimeScore = goalsPair(match.home_score_et, match.away_score_et);
     const extraTimeScore = predictionState?.extraTimeScore ?? rawExtraTimeScore;
     const rawScore = scorePairFromValues(match.home_score, match.away_score);
     const preferredScore = isFinishedMatchStatus(rawStatus) && rawScore
         ? rawScore
         : predictionState?.regularScore ?? rawScore;
     const regularScore = deriveRegularScore(preferredScore, penaltyScore);
-    const normalTimeScore = predictionState?.normalTimeScore ?? subtractScorePair(regularScore, extraTimeScore);
-    const wentToExtraTime = Boolean(predictionState?.wentToExtraTime || extraTimeScore);
+    const { normalTimeScore, wentToExtraTime } = splitExtraTime(
+        regularScore,
+        (isFinishedMatchStatus(rawStatus) ? goalsPair(match.home_score_normaltime, match.away_score_normaltime) : null)
+            ?? parseScorePair(predictionMatch?.actual_normal_time_score),
+        extraTimeScore,
+        Boolean(predictionState?.wentToExtraTime) || [match.home_score_et, match.away_score_et].some(hasValue),
+    );
     const reportFinished = isFinishedMatchStatus(reportStatus) && regularScore !== null;
     const rawFinished = isFinishedMatchStatus(rawStatus) && regularScore !== null;
     const displayStatus = reportFinished || rawFinished

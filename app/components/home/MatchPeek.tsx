@@ -24,7 +24,7 @@ export default function MatchPeek({ match, kickoff, statusLabel, href, locale, t
 }) {
     const state = resolvePredictionMatchResult(match);
     const score90 = state.isFinished ? scoreAfter90(state, state.regularScore) : null;
-    const latest = forecastRecords(match.prematch_forecasts).at(-1);
+    const latest = forecastRecords(match).at(-1);
     const recorded = latest?.record.markets ?? null;
     const markets = recorded ?? reportMarkets(match, state.displayStatus);
     const number = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 });

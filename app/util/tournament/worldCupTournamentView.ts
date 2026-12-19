@@ -97,6 +97,8 @@ function mergeReportMatch(
         away_score_ht: inactive ? null : source.away_score_ht,
         home_score_et: inactive ? null : result.extraTimeScore?.home ?? source.home_score_et,
         away_score_et: inactive ? null : result.extraTimeScore?.away ?? source.away_score_et,
+        home_score_normaltime: inactive ? null : result.normalTimeScore?.home ?? source.home_score_normaltime,
+        away_score_normaltime: inactive ? null : result.normalTimeScore?.away ?? source.away_score_normaltime,
         home_score_pen: inactive ? null : result.penaltyScore?.home ?? source.home_score_pen,
         away_score_pen: inactive ? null : result.penaltyScore?.away ?? source.away_score_pen,
     };
