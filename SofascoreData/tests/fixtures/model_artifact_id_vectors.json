@@ -1,0 +1,50 @@
+{
+  "vectors": [
+    {
+      "name": "explicit artifact id",
+      "manifest_text": "{\"artifact_id\": \"model-0123456789abcdef0123\", \"created_at\": \"2026-01-01T00:00:00Z\"}",
+      "expected_artifact_id": "model-0123456789abcdef0123"
+    },
+    {
+      "name": "legacy nested metadata, unicode and numbers",
+      "manifest_text": "{\"version\": 2, \"metadata\": {\"training\": {\"variant\": \"with_odds\", \"metrics\": {\"brier\": 0.1, \"tiny\": 1e-7, \"whole\": 1.0, \"big\": 1E16, \"neg_zero\": -0.0, \"int_neg_zero\": -0, \"exact\": 1000000000000000.0, \"small\": 0.0001, \"smaller\": 0.00001, \"huge_int\": 123456789012345678901234567890, \"denormal\": 5e-324, \"max\": 1.7976931348623157e308, \"third\": 0.3333333333333333}}, \"labels\": {\"z\": 1, \"\\u00e9\": 2, \"Z\": 3, \"\\uff5a\": 4, \"\\ud83d\\ude00\": 5, \"a\": [null, true, false, {}, []], \"dup\": 1, \"dup\": 2}, \"notes\": \"tab\\there \\\"q\\\" back\\\\slash \\u0001 \\u2028 zażółć 😀\", \"promotion\": {\"baseline\": \"C:\\\\Users\\\\someone\\\\models\\\\universal_predictor.pkl\"}}, \"code_hash\": \"c0de\", \"targets\": [\"result\", \"over_2_5\"], \"dataset_hash\": \"d474\", \"created_at\": \"2026-07-14T14:50:04Z\", \"artifact\": \"C:\\\\Users\\\\someone\\\\models\\\\universal_predictor.pkl\"}",
+      "expected_artifact_id": "legacy-d88cf3a9acd366eebbfb"
+    },
+    {
+      "name": "same metadata with other key order and number spelling",
+      "manifest_text": "{\n  \"created_at\": \"2026-07-14T14:50:04Z\",\n  \"artifact\": \"C:\\\\Users\\\\someone\\\\models\\\\universal_predictor.pkl\",\n  \"targets\": [\"result\", \"over_2_5\"],\n  \"dataset_hash\": \"d474\",\n  \"code_hash\": \"c0de\",\n  \"metadata\": {\n    \"promotion\": {\"baseline\": \"C:\\\\Users\\\\someone\\\\models\\\\universal_predictor.pkl\"},\n    \"notes\": \"tab\\there \\\"q\\\" back\\\\slash \\u0001 \\u2028 za\\u017c\\u00f3\\u0142\\u0107 \\ud83d\\ude00\",\n    \"labels\": {\"dup\": 1, \"a\": [null, true, false, {}, []], \"\\ud83d\\ude00\": 5, \"\\uff5a\": 4, \"Z\": 3, \"é\": 2, \"z\": 1, \"dup\": 2},\n    \"training\": {\"metrics\": {\"third\": 0.3333333333333333, \"max\": 1.7976931348623157E+308, \"denormal\": 5E-324, \"huge_int\": 123456789012345678901234567890, \"smaller\": 1e-5, \"small\": 1e-4, \"exact\": 1e15, \"int_neg_zero\": 0, \"neg_zero\": -0.0e0, \"big\": 10000000000000000.0, \"whole\": 1.00, \"tiny\": 0.0000001, \"brier\": 0.10}, \"variant\": \"with_odds\"}\n  },\n  \"version\": 2\n}",
+      "expected_artifact_id": "legacy-d88cf3a9acd366eebbfb"
+    },
+    {
+      "name": "missing targets and null metadata",
+      "manifest_text": "{\"created_at\": null, \"dataset_hash\": \"d474\", \"metadata\": null}",
+      "expected_artifact_id": "legacy-a65ba13677b6e08486bc"
+    },
+    {
+      "name": "null targets",
+      "manifest_text": "{\"targets\": null, \"code_hash\": \"c0de\"}",
+      "expected_artifact_id": "legacy-85d609b752d3512aa255"
+    },
+    {
+      "name": "non-finite numbers",
+      "manifest_text": "{\"created_at\": \"t\", \"metadata\": {\"m\": NaN, \"p\": Infinity, \"n\": -Infinity, \"o\": 1e400}}",
+      "expected_artifact_id": "legacy-066860ad76f90325c926"
+    },
+    {
+      "name": "legacy file fallback",
+      "manifest_text": "{\"version\": 2, \"created_at\": \"\", \"targets\": [], \"metadata\": {}, \"dataset_hash\": null}",
+      "expected_artifact_id": "legacy-file-e942776416fe8a63",
+      "artifact_base64": "bGVnYWN5IGFydGlmYWN0IGJ5dGVzAAH/"
+    },
+    {
+      "name": "no identity without artifact file",
+      "manifest_text": "{\"version\": 2, \"created_at\": \"\", \"targets\": [], \"metadata\": {}}",
+      "expected_artifact_id": null
+    },
+    {
+      "name": "empty manifest",
+      "manifest_text": "{}",
+      "expected_artifact_id": null
+    }
+  ]
+}
