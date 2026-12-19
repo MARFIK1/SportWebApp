@@ -100,6 +100,7 @@ SofascoreData/
   data/                      # historical data, model artifacts and diagnostics
   reports/                   # daily prediction reports consumed by the app
   predict_today.py           # update/scrape/predict entry point
+  refresh_backlog.py         # days waiting for results, pause after a Sofascore block
   scrape_all.py              # competition season scraper
   regenerate_all_features.py # feature rebuild step
   train_models.py            # reproducible training and v1/v2 comparison
@@ -138,6 +139,8 @@ python train_models.py --variant without_odds --targets result
 python train_models.py --variant lineup_both --targets all --paired-common-sample --save-models
 python predict_today.py 2026-05-15 --update
 python predict_today.py 2026-05-15 --scrape
+python predict_today.py 2026-05-15 --backfill   # results of a past day, without new forecasts
+python refresh_backlog.py status
 ```
 
 `train_models.py` writes Backend v2 experiments under `data/models/experiments/` and never overwrites production artifacts. By default, every candidate is evaluated against the active production artifact on the same temporal holdout. A missing active artifact is a hard failure; `--skip-production-benchmark` exists only for an initial bootstrap. With `--save-models`, candidate files remain inside the experiment directory. Run the dataset audit after feature regeneration; training is blocked when cached feature files contain legacy or mixed builder versions. Regenerated feature metadata also contains source fingerprints covering generator code, raw history, lineups and player statistics, so sidecar backfills invalidate stale caches. `--data-cutoff` applies an inclusive upper bound before any target cohort is selected, while `--test-start-date` fixes the untouched temporal evaluation window instead of deriving it from `--test-size`. `--model-scope thesis_core` restricts a reproducible thesis benchmark to Logistic Regression, Random Forest, MLP, XGBoost and LightGBM without changing the default production scope. Each classification run exports a versioned `hyperparameters.json`; pass it back with `--hyperparameters-from` to refit on newer rows without retuning. `run_walk_forward_backtest.py` coordinates this as a resumable weekly expanding-window evaluation, rejects folds with missing models, prediction rows, test-based model selection or dates crossing the release cutoff, and stores compact out-of-sample predictions without retaining every serialized model. It rejects empty calendar folds and target holdouts below five rows before training unless `--skip-empty-folds` and `--skip-insufficient-targets` are explicit. Every skipped fold or target remains visible in the manifest and summary.

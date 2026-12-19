@@ -6,6 +6,7 @@ Usage:
     python predict_today.py 2026-02-08         # Specific date
     python predict_today.py --scrape           # Fetch upcoming matches from API
     python predict_today.py --update           # Update report with finished match results
+    python predict_today.py 2026-02-08 --backfill  # Save results of a past day, without new forecasts
 
 Requires Chrome/Brave browser for scraping.
 """
@@ -39,6 +40,7 @@ MODELS_DIR = Path(os.environ.get('SOFASCORE_MODELS_DIR', DATA_DIR / 'models')).r
 
 sys.path.insert(0, str(SCRIPT_DIR))
 
+import refresh_backlog
 from sofascore.dataset_builder import matches_with_source_season, usable_source_season
 from sofascore.features import MLFeatureGenerator
 from sofascore.forecast_history import sync_forecast_history
@@ -73,6 +75,8 @@ MODEL_VARIANT_CONFIG = {
 }
 DEFAULT_PREDICTION_VARIANT = 'without_odds'
 SELECTED_VARIANTS: Optional[set] = None
+ACCESS_CONTEXT: Optional[tuple] = None
+STEP_ACCESS = {'attempt_counted': False, 'complete': True}
 SELECTED_EVENT_ID: Optional[str] = None
 ALLOW_TRAINING = True
 MATCH_EVENTS_FILENAME = 'match_events.json'
@@ -1740,6 +1744,68 @@ def _print_sofascore_request_summary(scraper):
     limit = getattr(scraper, 'max_api_requests', None) or 'unlimited'
     count = getattr(scraper, 'api_request_count', 0)
     print(f"[SOFASCORE] API requests used: {count}/{limit}")
+    _record_source_access(
+        requests=count,
+        answered=getattr(scraper, 'api_answer_count', 0),
+        blocked=bool(getattr(scraper, 'api_blocked', False)),
+        complete=not getattr(scraper, 'schedule_gaps', 0),
+    )
+
+
+def _record_source_access(requests: int, answered: int, blocked: bool, complete: bool = True):
+    if ACCESS_CONTEXT:
+        mode, target_date = ACCESS_CONTEXT
+        # One step may open two browser sessions: it is one attempt, complete only if both were.
+        STEP_ACCESS['complete'] = STEP_ACCESS['complete'] and complete
+        STEP_ACCESS['attempt_counted'] = refresh_backlog.record_access(
+            REPORTS_DIR, mode, target_date,
+            requests=requests, answered=answered, blocked=blocked,
+            complete=STEP_ACCESS['complete'], attempt_counted=STEP_ACCESS['attempt_counted'],
+        )
+
+
+def _source_is_resting(mode: str) -> bool:
+    until = refresh_backlog.retry_after(refresh_backlog.load_state(REPORTS_DIR), mode)
+    if until is None:
+        return False
+    access_status = {'status': 'cooldown', 'until': until.isoformat(timespec='seconds')}
+    print(f"[SOFASCORE_ACCESS] {json.dumps(access_status, separators=(',', ':'))}")
+    print(
+        'Sofascore was not asked: the last attempt was blocked. '
+        f"Next attempt after {until.astimezone().strftime('%Y-%m-%d %H:%M')}."
+    )
+    return True
+
+
+def _keep_matches_missing_from_partial_schedule(path: Path, answered_ids: set, matches: list, features: list):
+    """Add what an incomplete answer left out of the saved schedule, without taking back results."""
+    from sofascore.utils import merge_and_sort_matches
+
+    try:
+        saved = json.loads(path.read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        saved = None
+    if not isinstance(saved, dict):
+        return matches, features
+
+    def by_id(rows):
+        return {
+            str(row['event_id']): row for row in rows or []
+            if isinstance(row, dict) and row.get('event_id') not in (None, '')
+        }
+
+    merged, merged_features = by_id(matches), by_id(features)
+    saved_features = by_id(saved.get('features'))
+    for event_id, match in by_id(saved.get('matches')).items():
+        if event_id in merged and is_finished_match(match):
+            merged[event_id] = merge_and_sort_matches([match], [merged[event_id]])[0]
+        elif event_id not in answered_ids:
+            merged[event_id] = match
+        else:
+            continue
+        if event_id in saved_features:
+            merged_features[event_id] = saved_features[event_id]
+    return list(merged.values()), [merged_features[event_id] for event_id in merged if event_id in merged_features]
 
 
 def _scrape_scheduled_upcoming(scraper, target_date: str, competitions: dict, base_dir: Path) -> bool:
@@ -1872,19 +1938,25 @@ def _scrape_scheduled_upcoming(scraper, target_date: str, competitions: dict, ba
         upcoming_dir = raw_dir / 'upcoming'
         upcoming_dir.mkdir(parents=True, exist_ok=True)
         upcoming_path = upcoming_dir / f'upcoming_scheduled_{target_date}.json'
-        with open(upcoming_path, 'w', encoding='utf-8') as f:
-            json.dump({
-                'metadata': {
-                    'competition_type': comp_type,
-                    'country': country,
-                    'league': comp_name,
-                    'season': f'Scheduled {target_date}',
-                    'scraped_at': datetime.now().isoformat(),
-                    'total_matches': len(processed),
-                },
-                'matches': processed,
-                'features': features,
-            }, f, ensure_ascii=False, indent=2)
+        tournament_id = competitions[comp_type][country][comp_name].get('tournament_id')
+        answered_ids = getattr(scraper, 'partial_schedules', {}).get((tournament_id, target_date))
+        if answered_ids is not None:
+            processed, features = _keep_matches_missing_from_partial_schedule(
+                upcoming_path, answered_ids, processed, features,
+            )
+            print(f"[WARN] Incomplete answer for {country}/{comp_name}; saved matches it left out were kept.")
+        _atomic_write_json(upcoming_path, {
+            'metadata': {
+                'competition_type': comp_type,
+                'country': country,
+                'league': comp_name,
+                'season': f'Scheduled {target_date}',
+                'scraped_at': datetime.now().isoformat(),
+                'total_matches': len(processed),
+            },
+            'matches': processed,
+            'features': features,
+        })
 
         sync_scheduled_matches_to_season_archives(dm)
 
@@ -2200,6 +2272,7 @@ def scrape_upcoming(target_date: str = None, force: bool = False):
     try:
         if target_date:
             if _scrape_scheduled_upcoming(scraper, target_date, COMPETITIONS, Path(BASE_DIR)):
+                _print_sofascore_api_blocked(scraper)
                 print("\n[OK] Fetching complete")
                 return True
             if getattr(scraper, 'api_blocked', False):
@@ -2283,6 +2356,100 @@ def scrape_upcoming(target_date: str = None, force: bool = False):
     return True
 
 
+def _save_backfilled_schedule(base_dir: Path, comp_key: tuple, target_date: str, events: List[Dict]):
+    from sofascore import FootballDataManager
+    from sofascore.utils import extract_match_data, merge_and_sort_matches
+
+    comp_type, country, comp_name = comp_key
+    dm = FootballDataManager(base_dir, comp_type, country, comp_name)
+    path = Path(dm.paths['raw']) / 'upcoming' / f'upcoming_scheduled_{target_date}.json'
+    try:
+        saved = json.loads(path.read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        saved = None
+    if not isinstance(saved, dict):
+        saved = {}
+    matches = merge_and_sort_matches(
+        saved.get('matches') or [],
+        [extract_match_data(event) for event in events],
+    )
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, 'w', encoding='utf-8') as f:
+        json.dump({
+            'metadata': {
+                **(saved.get('metadata') or {}),
+                'competition_type': comp_type,
+                'country': country,
+                'league': comp_name,
+                'season': f'Scheduled {target_date}',
+                'scraped_at': datetime.now().isoformat(),
+                'total_matches': len(matches),
+            },
+            'matches': matches,
+            'features': saved.get('features') or [],
+        }, f, ensure_ascii=False, indent=2)
+    sync_scheduled_matches_to_season_archives(dm)
+
+
+def _unresolved_saved_matches(base_dir: Path, target_date: str) -> int:
+    return sum(
+        (match.get('date') or '')[:10] == target_date and
+        _include_competition_path_in_daily(match['comp_type'], match['country'], match['league']) and
+        not (is_finished_match(match) or is_inactive_match(match))
+        for match in _build_canonical_raw_event_index(base_dir).values()
+    )
+
+
+def backfill_day(target_date: str) -> str:
+    from sofascore import (
+        create_stealth_driver,
+        SofascoreSeleniumScraper,
+        COMPETITIONS,
+        BASE_DIR,
+    )
+
+    base_dir = Path(BASE_DIR)
+    print(f"Saving the schedule and results of {target_date}, without odds or forecasts.")
+    driver, _user_agent = create_stealth_driver(headless=False)
+    scraper = SofascoreSeleniumScraper(driver)
+    _warm_up_sofascore_session(driver, target_date)
+    scope = (
+        _configured_daily_discovery_comp_keys(COMPETITIONS) |
+        _local_scheduled_comp_keys_for_date(base_dir, target_date, COMPETITIONS)
+    )
+    confirmed = set()
+    total_events = 0
+    try:
+        for comp_type, country, comp_name, _comp_data, tournament_id in _iter_competition_configs(COMPETITIONS):
+            comp_key = (comp_type, country, comp_name)
+            if comp_key not in scope:
+                continue
+            gaps = scraper.schedule_gaps
+            events = scraper.get_tournament_scheduled_events(tournament_id, target_date)
+            if events is None and _print_sofascore_api_blocked(scraper):
+                return 'blocked'
+            if scraper.schedule_gaps == gaps:
+                confirmed.add(comp_key)
+            matches, _ignored = _filter_scheduled_events_for_date(events, target_date)
+            if matches:
+                _save_backfilled_schedule(base_dir, comp_key, target_date, matches)
+                total_events += len(matches)
+    finally:
+        _print_sofascore_request_summary(scraper)
+        driver.quit()
+
+    unresolved = _unresolved_saved_matches(base_dir, target_date)
+    print(f"Saved {total_events} matches, {unresolved} still without a result.")
+    if not scope or confirmed != scope:
+        missing = ', '.join(_format_comp_key(key) for key in sorted(scope - confirmed)) or 'all'
+        print(f"No confirmed schedule from: {missing}. The day stays in the backlog.")
+        return 'incomplete'
+    if not unresolved:
+        refresh_backlog.close_day(REPORTS_DIR, target_date)
+    return 'complete'
+
+
 def update_match_results(target_date: str):
     from sofascore import (
         create_stealth_driver,
@@ -2302,6 +2469,7 @@ def update_match_results(target_date: str):
     
     if not comps_to_check:
         print("No matches requiring update found.")
+        _record_source_access(requests=0, answered=0, blocked=False)
         synced_history = _sync_local_finished_international_team_history(base_dir, target_date)
         if synced_history:
             print(f"[OK] Synced {synced_history} team history cache entries from local finished international matches")
@@ -5963,6 +6131,10 @@ def main():
                         help='Fetch upcoming matches from Sofascore API')
     parser.add_argument('--update', action='store_true',
                         help='Update report with finished match results from API')
+    parser.add_argument('--backfill', action='store_true',
+                        help='Save the schedule and results of a past day without creating forecasts')
+    parser.add_argument('--ignore-cooldown', action='store_true',
+                        help='Ask Sofascore even if the last attempt was blocked')
     parser.add_argument('--force', action='store_true',
                         help='Force re-scraping (ignore cache)')
     parser.add_argument('--repredict', action='store_true',
@@ -5986,6 +6158,7 @@ def main():
     
     args = parser.parse_args()
     global TEAM_HISTORY_ENRICH_STATS, TEAM_HISTORY_ENRICH_LIMIT, SELECTED_VARIANTS, SELECTED_EVENT_ID, ALLOW_TRAINING
+    global ACCESS_CONTEXT
     ALLOW_TRAINING = not args.no_train
     if args.event_id is not None and args.event_id <= 0:
         print('--event-id must be a positive Sofascore event id.')
@@ -6016,6 +6189,35 @@ def main():
     if SELECTED_VARIANTS:
         print(f"Only model variant: {', '.join(sorted(SELECTED_VARIANTS))}")
     
+    if args.backfill and target_date >= refresh_backlog.local_today():
+        print('--backfill only accepts past days.')
+        sys.exit(2)
+
+    access_mode = next((
+        mode for mode, selected in (
+            ('lineups', args.refresh_lineups),
+            ('backfill', args.backfill),
+            ('update', args.update),
+            ('scrape', args.scrape),
+        ) if selected
+    ), None)
+    source_resting = bool(access_mode) and not args.ignore_cooldown and _source_is_resting(access_mode)
+    if source_resting and access_mode != 'update':
+        sys.exit(1)
+    ACCESS_CONTEXT = (access_mode, target_date) if access_mode else None
+    STEP_ACCESS.update(attempt_counted=False, complete=True)
+
+    if args.backfill:
+        has_report = load_existing_report(target_date) is not None
+        if not has_report or not _collect_competitions_requiring_update(DATA_DIR, target_date):
+            outcome = backfill_day(target_date)
+            if not has_report:
+                if outcome != 'complete':
+                    sys.exit(1)
+                return
+            source_resting = outcome == 'blocked'
+        args.update = True
+
     if args.refresh_lineups:
         existing_report = load_existing_report(target_date)
         if not existing_report:
@@ -6096,7 +6298,11 @@ def main():
         return
 
     if args.update:
-        update_state = update_match_results(target_date)
+        update_state = (
+            {'source_ok': False, 'api_blocked': True}
+            if source_resting
+            else update_match_results(target_date)
+        )
         existing_report = load_existing_report(target_date)
         if existing_report:
             report_state_before = json.dumps(
@@ -6189,6 +6395,8 @@ def main():
                 sys.exit(1)
             print(f"\nNo existing report for {target_date}.")
             print("First run: python predict_today.py --scrape")
+        if args.backfill and source_resting:
+            sys.exit(1)
         return
 
     if args.scrape:

@@ -169,6 +169,32 @@ def create_stealth_driver(headless=False):
     return driver, user_agent
 
 
+def _is_readable_event(event) -> bool:
+    if not isinstance(event, dict) or not event.get('id'):
+        return False
+    start = event.get('startTimestamp')
+    return (
+        isinstance(start, int) and not isinstance(start, bool) and start > 0 and
+        all(isinstance(event.get(team), dict) for team in ('homeTeam', 'awayTeam')) and
+        all(isinstance(event.get(field, {}), dict) for field in ('homeScore', 'awayScore', 'roundInfo'))
+    )
+
+
+def read_schedule(data):
+    """Return (readable events, whether the whole answer is valid) of a scheduled-events response."""
+    if not isinstance(data, dict):
+        return [], False
+    if data.get('error'):
+        # Sofascore answers 404 for a league without matches that day; 422 and others confirm nothing.
+        error = data['error']
+        return [], isinstance(error, dict) and str(error.get('code')) == '404'
+    events = data.get('events')
+    if not isinstance(events, list):
+        return [], False
+    readable = [event for event in events if _is_readable_event(event)]
+    return readable, len(readable) == len(events)
+
+
 class SofascoreSeleniumScraper:
     def __init__(self, driver):
         self.driver = driver
@@ -176,6 +202,10 @@ class SofascoreSeleniumScraper:
         self.api_blocked = False
         self.api_budget_exhausted = False
         self.api_request_count = 0
+        self.api_answer_count = 0
+        self.schedule_gaps = 0
+        # (tournament id, date) of an incomplete answer -> ids of the events that could be read
+        self.partial_schedules = {}
         self.max_api_requests = _int_env('SOFASCORE_MAX_API_REQUESTS', 90, minimum=0)
         self.api_delay = _float_env('SOFASCORE_API_DELAY', 0.75)
         self.api_jitter = _float_env('SOFASCORE_API_JITTER', 0.25)
@@ -203,6 +233,15 @@ class SofascoreSeleniumScraper:
 
         if self._is_endpoint_optional_for_fallback(endpoint):
             return
+
+    def _count_answer(self, endpoint, data):
+        if not isinstance(data, dict):
+            return
+        if '/scheduled-events/' in endpoint:
+            self.api_answer_count += read_schedule(data)[1]
+            return
+        if not data.get('error') or self._is_missing_optional_response(data):
+            self.api_answer_count += 1
 
     def _has_api_error(self, endpoint, data):
         self._record_api_error(endpoint, data)
@@ -306,6 +345,7 @@ class SofascoreSeleniumScraper:
             data = self.driver.execute_async_script(script, url, headers)
             if data:
                 self._record_api_error(endpoint, data)
+                self._count_answer(endpoint, data)
                 return data
         except Exception:
             pass
@@ -314,6 +354,7 @@ class SofascoreSeleniumScraper:
             self.driver.get(url)
             data = self._read_json_from_page()
             self._record_api_error(endpoint, data)
+            self._count_answer(endpoint, data)
             return data
         except Exception:
             return None
@@ -423,6 +464,10 @@ class SofascoreSeleniumScraper:
     def get_tournament_scheduled_events(self, tournament_id, date_ymd):
         endpoint = f"/unique-tournament/{tournament_id}/scheduled-events/{date_ymd}"
         data = self.get_api_data(endpoint)
+        events, complete = read_schedule(data)
+        if not complete:
+            self.schedule_gaps += 1
+            self.partial_schedules[(tournament_id, date_ymd)] = {str(event['id']) for event in events}
         if self._has_api_error(endpoint, data):
             error = data.get('error') or {}
             if str(error.get('code')) == '404':
@@ -431,6 +476,11 @@ class SofascoreSeleniumScraper:
                 return []
             print(f"[WARN] tournament scheduled-events {tournament_id}/{date_ymd}: Sofascore API error {error.get('code')} {error.get('reason')}")
             return None
-        if not data or not isinstance(data, dict):
+        if data is None:
             return None
-        return data.get('events', [])
+        if not complete:
+            print(
+                f"[WARN] tournament scheduled-events {tournament_id}/{date_ymd}: "
+                f"malformed response, {len(events)} readable events"
+            )
+        return events if complete or events else None

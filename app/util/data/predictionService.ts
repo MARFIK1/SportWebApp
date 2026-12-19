@@ -170,12 +170,52 @@ export interface OperationalLogEntry {
     sofascore_access?: SofascoreAccessStatus | null;
 }
 
+export interface SourceHealth {
+    checked_at: string | null;
+    first_attempt_at: string | null;
+    last_confirmed_at: string | null;
+    last_blocked_at: string | null;
+    history_lost_at: string | null;
+    currently_blocked: boolean;
+    blocked_daily_runs: string[];
+    backlog: Array<{ date: string; kind: "schedule" | "results"; open_matches: number | null }>;
+}
+
 export interface OperationalStatusArtifact {
     generated_at: string;
     source_logs: string;
     daily: OperationalLogEntry | null;
     weekly: OperationalLogEntry | null;
     lineup?: OperationalLogEntry | null;
+    source_health?: SourceHealth | null;
+}
+
+const BLOCKED_RUNS_ALERT = 3;
+const UNCONFIRMED_ALERT_MS = 24 * 60 * 60 * 1000;
+const HISTORY_LOST_ALERT_MS = 7 * 24 * 60 * 60 * 1000;
+const BACKLOG_LOOKBACK_DAYS = 30;
+
+// Same rules and wording as alerts() in SofascoreData/refresh_backlog.py.
+
+export function sourceHealthAlerts(health: SourceHealth | null | undefined, now: Date = new Date()): string[] {
+    if (!health) return [];
+    const alerts: string[] = [];
+    const runs = health.blocked_daily_runs;
+    if (runs.length >= BLOCKED_RUNS_ALERT) {
+        alerts.push(`Sofascore blocked ${runs.length} daily runs in a row since ${runs[0]}.`);
+    }
+    const since = health.last_confirmed_at ?? health.first_attempt_at;
+    if (since && now.getTime() - Date.parse(since) >= UNCONFIRMED_ALERT_MS) {
+        alerts.push("No confirmed Sofascore answer for at least 24 hours.");
+    }
+    const lost = health.history_lost_at;
+    if (lost && now.getTime() - Date.parse(lost) < HISTORY_LOST_ALERT_MS) {
+        alerts.push(
+            `The saved backlog was damaged on ${new Date(lost).toISOString().slice(0, 10)}. `
+            + `Open days older than ${BACKLOG_LOOKBACK_DAYS} days may be missing from it.`,
+        );
+    }
+    return alerts;
 }
 
 export type ReportFreshnessStatus = "current" | "lagging" | "stale" | "missing";
@@ -1016,6 +1056,9 @@ export const loadOperationalStatus = cache((): OperationalStatusArtifact | null 
         daily: newestOperationalLog(artifacts.map((artifact) => artifact.daily)),
         weekly: newestOperationalLog(artifacts.map((artifact) => artifact.weekly)),
         lineup: newestOperationalLog(artifacts.map((artifact) => artifact.lineup)),
+        source_health: artifacts
+            .filter((artifact) => artifact.source_health)
+            .sort((a, b) => Date.parse(b.generated_at) - Date.parse(a.generated_at))[0]?.source_health ?? null,
     };
 });
 
