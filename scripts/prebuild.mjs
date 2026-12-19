@@ -5,6 +5,7 @@ import snapshotHelpers from "./lib/prebuild-snapshot.cjs";
 
 const {
     filterMatchesByCutoff,
+    isValidYmd,
     isYmdWithinBounds,
     matchYmd,
     parseOptionalYmd,
@@ -510,13 +511,42 @@ function newestLogEntry(logDir, prefix, kind) {
     };
 }
 
-function writeOperationalStatus(logDir, outAdminDir) {
+function readSourceHealth(reportsDir) {
+    const isObject = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
+    const state = [".refresh-state.json", ".refresh-state.backup.json"]
+        .map((name) => readJsonIfExists(path.join(reportsDir, name)))
+        .find((saved) => isObject(saved) && isObject(saved.days));
+    if (!state) return null;
+    const time = (value) => (
+        typeof value === "string" && /(Z|[+-]\d{2}:\d{2})$/.test(value) && Number.isFinite(Date.parse(value)) ? value : null
+    );
+    const list = (value) => (Array.isArray(value) ? value : []);
+    return {
+        checked_at: time(state.checked_at),
+        first_attempt_at: time(state.first_attempt_at),
+        last_confirmed_at: time(state.last_confirmed_at),
+        last_blocked_at: time(state.last_blocked_at),
+        history_lost_at: time(state.history_lost_at),
+        currently_blocked: Number(state.blocked_streak) > 0,
+        blocked_daily_runs: [...new Set(list(state.blocked_daily_runs).filter(isValidYmd))].sort(),
+        backlog: list(state.backlog)
+            .filter((day) => isValidYmd(day?.date))
+            .map((day) => ({
+                date: day.date,
+                kind: day.kind === "schedule" ? "schedule" : "results",
+                open_matches: Number.isInteger(day.open_matches) ? day.open_matches : null,
+            })),
+    };
+}
+
+function writeOperationalStatus(logDir, outAdminDir, reportsDir) {
     ensureDir(outAdminDir);
     const status = {
         generated_at: new Date().toISOString(),
         daily: newestLogEntry(logDir, "local-daily-refresh-", "daily"),
         weekly: newestLogEntry(logDir, "local-weekly-training-", "weekly"),
         lineup: newestLogEntry(logDir, "local-lineup-refresh-", "lineup"),
+        source_health: readSourceHealth(reportsDir),
     };
 
     writeJsonFile(path.join(outAdminDir, "operational_status.json"), status);
@@ -964,7 +994,7 @@ const includeOperationalStatus = process.env.PREBUILD_INCLUDE_OPERATIONAL_STATUS
 if (!includeOperationalStatus) {
     console.log("omitted by PREBUILD_INCLUDE_OPERATIONAL_STATUS");
 } else if (fs.existsSync(SOURCE_LOGS)) {
-    writeOperationalStatus(SOURCE_LOGS, path.join(OUT_DIR, "admin"));
+    writeOperationalStatus(SOURCE_LOGS, path.join(OUT_DIR, "admin"), SOURCE_REPORTS);
 } else {
     console.log("no logs directory");
 }

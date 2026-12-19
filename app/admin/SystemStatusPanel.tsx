@@ -1,9 +1,11 @@
+import { sourceHealthAlerts } from "../util/data/predictionService";
 import type {
     LineupUsageSummary,
     ModelDiagnosticsArtifact,
     OperationalLogEntry,
     OperationalStatusArtifact,
     ReportFreshnessSummary,
+    SourceHealth,
 } from "../util/data/predictionService";
 
 interface SystemStatusPanelProps {
@@ -77,6 +79,43 @@ function ReportFreshnessAlert({ freshness }: { freshness: ReportFreshnessSummary
                 ) : null}
             </div>
             <p className="mt-1 text-sm opacity-90">{detail}</p>
+        </div>
+    );
+}
+
+function SourceHealthPanel({ health }: { health: SourceHealth | null | undefined }) {
+    if (!health) return null;
+    const alerts = sourceHealthAlerts(health);
+    const withoutResults = health.backlog.filter((day) => day.kind === "results");
+    const withoutSchedule = health.backlog.filter((day) => day.kind === "schedule");
+    const openMatches = withoutResults.reduce((total, day) => total + (day.open_matches ?? 0), 0);
+    const tone = alerts.length > 0
+        ? "border-rose-400 bg-rose-400/10 text-rose-700 dark:text-rose-300"
+        : health.currently_blocked || health.backlog.length > 0
+            ? "border-amber-400 bg-amber-400/10 text-amber-700 dark:text-amber-300"
+            : "border-emerald-400 bg-emerald-400/10 text-emerald-700 dark:text-emerald-300";
+
+    return (
+        <div className={`mb-4 border-l-2 px-3 py-3 ${tone}`}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-black uppercase tracking-[0.16em]">Sofascore source</span>
+                <span className="text-xs font-bold">Last confirmed: {formatDateTime(health.last_confirmed_at)}</span>
+            </div>
+            {alerts.map((alert) => <p key={alert} className="mt-1 text-sm font-bold">{alert}</p>)}
+            {health.currently_blocked ? (
+                <p className="mt-1 text-sm">Last attempt blocked: {formatDateTime(health.last_blocked_at)}</p>
+            ) : null}
+            {withoutResults.length > 0 ? (
+                <p className="mt-1 text-sm">
+                    Waiting for results: {openMatches} matches ({withoutResults.map((day) => day.date).join(", ")})
+                </p>
+            ) : null}
+            {withoutSchedule.length > 0 ? (
+                <p className="mt-1 text-sm">Days without a schedule: {withoutSchedule.map((day) => day.date).join(", ")}</p>
+            ) : null}
+            {health.checked_at ? (
+                <p className="mt-1 text-xs opacity-80">Backlog checked: {formatDateTime(health.checked_at)}</p>
+            ) : null}
         </div>
     );
 }
@@ -240,6 +279,7 @@ export default function SystemStatusPanel({
                 </div>
 
                 <ReportFreshnessAlert freshness={reportFreshness} />
+                <SourceHealthPanel health={status?.source_health} />
 
                 <div className="mb-4 grid gap-3 md:grid-cols-3">
                     <div className="rounded-2xl border border-gray-200 bg-gray-50/80 p-4 dark:border-gray-800 dark:bg-black/20">

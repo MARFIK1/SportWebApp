@@ -1,0 +1,115 @@
+{
+  "now": "2026-12-18T22:00:00+00:00",
+  "cases": [
+    {
+      "name": "first attempt ever is not an alert",
+      "state": {
+        "days": {},
+        "first_attempt_at": "2026-12-18T21:30:00+00:00",
+        "blocked_streak": 1
+      },
+      "alerts": []
+    },
+    {
+      "name": "no history at all",
+      "state": {
+        "days": {}
+      },
+      "alerts": []
+    },
+    {
+      "name": "confirmed 23 hours ago while blocked",
+      "state": {
+        "days": {},
+        "first_attempt_at": "2026-12-10T22:00:00+00:00",
+        "last_confirmed_at": "2026-12-17T23:00:00+00:00",
+        "blocked_streak": 3
+      },
+      "alerts": []
+    },
+    {
+      "name": "25 hours without an answer and without a block",
+      "state": {
+        "days": {},
+        "first_attempt_at": "2026-12-10T22:00:00+00:00",
+        "last_confirmed_at": "2026-12-17T21:00:00.123456+00:00",
+        "blocked_streak": 0
+      },
+      "alerts": [
+        "No confirmed Sofascore answer for at least 24 hours."
+      ]
+    },
+    {
+      "name": "24 hours of attempts without any answer ever",
+      "state": {
+        "days": {},
+        "first_attempt_at": "2026-12-17T22:00:00+00:00",
+        "blocked_streak": 0
+      },
+      "alerts": [
+        "No confirmed Sofascore answer for at least 24 hours."
+      ]
+    },
+    {
+      "name": "three blocked runs although the source answered today",
+      "state": {
+        "days": {},
+        "first_attempt_at": "2026-12-10T22:00:00+00:00",
+        "last_confirmed_at": "2026-12-18T21:40:00+00:00",
+        "blocked_streak": 1,
+        "blocked_daily_runs": [
+          "2026-12-16",
+          "2026-12-17",
+          "2026-12-18"
+        ]
+      },
+      "alerts": [
+        "Sofascore blocked 3 daily runs in a row since 2026-12-16."
+      ]
+    },
+    {
+      "name": "damaged and repeated run dates count once",
+      "state": {
+        "days": {},
+        "last_confirmed_at": "2026-12-18T21:40:00+00:00",
+        "blocked_daily_runs": [
+          "2026-12-18",
+          "2026-12-17",
+          "2026-12-17",
+          "broken",
+          null
+        ]
+      },
+      "alerts": []
+    },
+    {
+      "name": "time without a zone is not a time",
+      "state": {
+        "days": {},
+        "first_attempt_at": "2026-12-18T21:00:00+00:00",
+        "last_confirmed_at": "2026-12-10T21:00:00"
+      },
+      "alerts": []
+    },
+    {
+      "name": "lost history is reported for a week",
+      "state": {
+        "days": {},
+        "last_confirmed_at": "2026-12-18T21:40:00+00:00",
+        "history_lost_at": "2026-12-12T22:00:00+00:00"
+      },
+      "alerts": [
+        "The saved backlog was damaged on 2026-12-12. Open days older than 30 days may be missing from it."
+      ]
+    },
+    {
+      "name": "old loss of history is no longer reported",
+      "state": {
+        "days": {},
+        "last_confirmed_at": "2026-12-18T21:40:00+00:00",
+        "history_lost_at": "2026-12-11T21:00:00+00:00"
+      },
+      "alerts": []
+    }
+  ]
+}
