@@ -611,7 +611,7 @@ function copyReportsWindowed(srcReports, destReports) {
         "report date range: " + (minYmd ?? "open past") + " .. " + (maxYmd ?? "open future") +
         (copyAll ? " (all dates inside hard bounds)" : " (" + past + "d back, " + (future === null ? "open future" : future + "d ahead") + ")")
     );
-    return { copied, skipped, total: copied + skipped };
+    return { copied, skipped, total: copied + skipped, window: { min: minYmd, max: maxYmd, reference: today } };
 }
 
 function readJsonIfExists(filePath) {
@@ -1051,8 +1051,11 @@ if (teamHistory.files > 0) {
 
 console.log("\nprediction reports:");
 let reportsSummary = { copied: 0, skipped: 0, total: 0 };
+let reportWindow = null;
 if (fs.existsSync(SOURCE_REPORTS)) {
-    reportsSummary = copyReportsWindowed(SOURCE_REPORTS, path.join(OUT_DIR, "reports"));
+    const { window, ...summary } = copyReportsWindowed(SOURCE_REPORTS, path.join(OUT_DIR, "reports"));
+    reportsSummary = summary;
+    reportWindow = window;
     const { copied, skipped, total } = reportsSummary;
     console.log("copied " + copied + " date folders (" + skipped + " outside window, " + total + " in source tree)");
 } else {
@@ -1168,6 +1171,7 @@ const totalBytes = matchBytes + playerBytes;
 writeJsonFile(MANIFEST_PATH, {
     generated_at: new Date().toISOString(),
     clean_output: cleanOutput,
+    report_window: reportWindow,
     snapshot: DATA_CUTOFF ? {
         mode: "frozen",
         data_cutoff: DATA_CUTOFF,

@@ -67,6 +67,9 @@ next-env.d.ts
 /.data-thesis-demo-*/
 /.data.stale-*/
 
+# Local record of published snapshots (scripts/lib/publication-store.cjs)
+/.publication/
+
 # SofascoreData - large data files (models, scraped data, reports)
 SofascoreData/data/
 SofascoreData/reports/

@@ -40,6 +40,7 @@ const nextConfig = {
             "SofascoreData/.venv/**/*",
             ".data-build/**/*",
             ".data.stale-*",
+            ".publication/**/*",
             "*.ipynb",
             "tsconfig.tsbuildinfo",
         ],

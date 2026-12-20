@@ -92,4 +92,4 @@ function dayAccuracy(matches) {
     return { models, skipped };
 }
 
-module.exports = { dayAccuracy };
+module.exports = { dayAccuracy, recordIssue, scoreAfter90, scorePair, withoutShootout };

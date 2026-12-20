@@ -3,6 +3,7 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import { fileURLToPath } from "url";
+import publicationBuild from "./lib/publication-build.cjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(__dirname, "..");
@@ -14,6 +15,7 @@ const NEXT_BUILD_PATH = process.env.NEXT_DIST_DIR || (process.env.VERCEL ? ".nex
 const nextBin = path.join(ROOT, "node_modules", "next", "dist", "bin", "next");
 
 let dataDir = DATA_BUILD_PATH;
+let publication = null;
 
 if (fs.existsSync(SOURCE_DATA_PATH)) {
     execFileSync(process.execPath, ["scripts/prebuild.mjs"], {
@@ -25,6 +27,7 @@ if (fs.existsSync(SOURCE_DATA_PATH)) {
             PREBUILD_CLEAN: "1",
         },
     });
+    publication = publicationBuild.startBuild(ROOT, DATA_BUILD_PATH);
 } else if (fs.existsSync(PREBUILT_DATA_PATH)) {
     dataDir = PREBUILT_DATA_PATH;
     console.log("build-prod: using prebuilt .data snapshot\n");
@@ -42,3 +45,5 @@ execFileSync(process.execPath, [nextBin, "build"], {
         NEXT_DIST_DIR: NEXT_BUILD_PATH,
     },
 });
+
+publication?.finish();
