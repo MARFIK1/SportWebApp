@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -12,7 +12,7 @@ type Options = Record<string, unknown>;
 type Finding = { id: string; code: string; level: string };
 type Outcome = { exitCode: number; findings: Finding[] };
 type Change = (data: Snapshot) => void;
-const { startBuild } = publicationBuild as unknown as { startBuild: (root: string, dataDir: string) => { finish: () => void } };
+const { startBuild } = publicationBuild as unknown as { startBuild: (receipt: string, dataDir: string) => { finish: () => void } };
 const { acceptFindings, deploy, dryRun, initialize, EXIT } = publicationDeploy as unknown as {
     acceptFindings: (options: Options) => unknown;
     deploy: (options: Options) => Promise<Outcome>;
@@ -68,6 +68,8 @@ function runVercel(args: string[], staging: string) {
 
 const options = (extra: Options = {}): Options => ({
     root: site.root,
+    stateDir: site.state,
+    buildReceipt: site.receipt,
     markerUrl,
     now: () => clock,
     wait: { timeoutMs: 150, intervalMs: 10, failedTimeoutMs: 40 },
@@ -77,7 +79,7 @@ const options = (extra: Options = {}): Options => ({
     ...extra,
 });
 
-const build = () => startBuild(site.root, site.dataDir).finish();
+const build = () => startBuild(site.receipt, site.dataDir).finish();
 const init = (extra: Options = {}) => initialize(options({ from: site.dataDir, ...extra }));
 const publish = (extra: Options = {}) => deploy(options(extra));
 const codes = (outcome: Outcome) => outcome.findings.filter((item) => item.level === "block").map((item) => item.code);
@@ -127,6 +129,37 @@ describe("first baseline", () => {
         expect(site.read("current.json")).toBeNull();
     });
 
+    it("refuses a snapshot that lost one file of a report day", async () => {
+        fs.writeFileSync(path.join(site.reports, day, "lineups.json"), "{}");
+        await expect(init()).rejects.toThrow(`${day}/lineups.json`);
+        expect(site.read("current.json")).toBeNull();
+    });
+
+    it("refuses a copy of the reports that differs from the snapshot it indexed", async () => {
+        const freeBytes = () => {
+            fs.appendFileSync(path.join(site.dataDir, reportFile), " ");
+            return Number.MAX_SAFE_INTEGER;
+        };
+        await expect(init({ freeBytes })).rejects.toThrow("changed while it was saved");
+        expect(site.read("current.json")).toBeNull();
+    });
+
+    (process.platform === "win32" ? it : it.skip)("waits until the scheduled refresh releases its lock", async () => {
+        const lock = path.join(site.root, "logs", "local-automation.lock");
+        fs.writeFileSync(lock, "");
+        const holder = spawn("powershell.exe", ["-NoProfile", "-Command",
+            `$h = [IO.File]::Open('${lock}', 'OpenOrCreate', 'ReadWrite', 'None'); 'locked'; [Console]::In.ReadLine() | Out-Null; $h.Dispose()`]);
+        await new Promise((resolve) => holder.stdout.once("data", resolve));
+        try {
+            await expect(init()).rejects.toThrow("scheduled refresh");
+            expect(site.read("current.json")).toBeNull();
+        } finally {
+            holder.stdin.end("\n");
+            await new Promise((resolve) => holder.once("exit", resolve));
+        }
+        await expect(init()).resolves.toMatchObject({ id: expect.any(String) });
+    });
+
     it("refuses broken files, an existing baseline and unreadable production", async () => {
         const report = path.join(site.dataDir, reportFile);
         const body = fs.readFileSync(report, "utf8");
@@ -158,6 +191,13 @@ describe("first baseline", () => {
 });
 
 describe("publication", () => {
+    it("keeps the publication state out of the checkout", async () => {
+        await publishedOnce();
+        expect(Object.keys(tree(site.root)).filter((name) => /current\.json|index\.json\.gz|attempts\.json/.test(name))).toEqual([]);
+        expect(site.read("current.json")).toMatchObject({ id: production.marker?.id });
+        expect(site.receiptBody()).toMatchObject({ data_dir: site.dataDir });
+    });
+
     it("uploads the checked snapshot and nothing from the local state", async () => {
         site.write(".data/old.json", "{}");
         await ready();
@@ -220,14 +260,14 @@ describe("snapshot of the current build", () => {
         fs.cpSync(site.dataDir, path.join(site.root, ".data"), { recursive: true });
         fs.rmSync(site.dataDir, { recursive: true });
         expect(codes(await publish())).toEqual(["BUILD_MISSING"]);
-        fs.rmSync(path.join(site.state, "build.json"));
+        fs.rmSync(site.receipt);
         expect(codes(await publish())).toEqual(["BUILD_MISSING"]);
         expect(calls).toEqual([]);
     });
 
     it("needs a finished build", async () => {
         await ready();
-        startBuild(site.root, site.dataDir);
+        startBuild(site.receipt, site.dataDir);
         expect(codes(await publish())).toEqual(["BUILD_MISSING"]);
     });
 
@@ -264,10 +304,10 @@ describe("snapshot of the current build", () => {
     it.each(damages)("does not accept %s during the build", (_name, file, damage) => {
         site.data.files[accuracy] = accuracyOf(25);
         site.writeData();
-        const running = startBuild(site.root, site.dataDir);
+        const running = startBuild(site.receipt, site.dataDir);
         damage(site.dataDir);
         expect(() => running.finish()).toThrow(file);
-        expect(site.read("build.json")).toBeNull();
+        expect(site.receiptBody()).toBeNull();
     });
 
     const inData = damages.map(([name, , damage]): [string, (staging: string) => void] =>
@@ -301,10 +341,10 @@ describe("snapshot of the current build", () => {
     });
 
     it("fails a build whose snapshot lost files meanwhile", () => {
-        const running = startBuild(site.root, site.dataDir);
+        const running = startBuild(site.receipt, site.dataDir);
         fs.rmSync(path.join(site.dataDir, "reports", day), { recursive: true });
         expect(() => running.finish()).toThrow("changed during the build");
-        expect(site.read("build.json")).toBeNull();
+        expect(site.receiptBody()).toBeNull();
     });
 
     it("does not upload a staging copy that lost files after the check", async () => {
@@ -683,10 +723,10 @@ describe("failures and restarts", () => {
 
     const killedRun = `
         const fs = require("node:fs"), path = require("node:path");
-        const [, library, root, now, killAt, link] = process.argv;
+        const [, library, root, stateDir, buildReceipt, now, killAt, link] = process.argv;
         global.fetch = async () => ({ status: 404 });
         require(library).deploy({
-            root, markerUrl: "http://127.0.0.1/publication.json", now: () => Number(now), log() {}, notify() {},
+            root, stateDir, buildReceipt, markerUrl: "http://127.0.0.1/publication.json", now: () => Number(now), log() {}, notify() {},
             runVercel(args, staging) {
                 fs.writeFileSync(path.join(root, "staging.txt"), staging);
                 fs.mkdirSync(path.join(staging, ".vercel"), { recursive: true });
@@ -704,7 +744,7 @@ describe("failures and restarts", () => {
         await ready();
         const before = site.read("current.json");
         const library = path.resolve("scripts/lib/publication-deploy.cjs");
-        const child = spawnSync(process.execPath, ["-e", killedRun, library, site.root, String(clock), command, LINK], { encoding: "utf8" });
+        const child = spawnSync(process.execPath, ["-e", killedRun, library, site.root, site.state, site.receipt, String(clock), command, LINK], { encoding: "utf8" });
         fs.rmSync(fs.readFileSync(path.join(site.root, "staging.txt"), "utf8"), { recursive: true });
         expect([child.stderr, child.status === 0]).toEqual(["", false]);
         const [attempt] = site.read("attempts.json");
@@ -761,7 +801,7 @@ describe("operator", () => {
         };
         tomorrow((data) => { data.files[reportFile] = "{"; });
         await refuse("FILE_INVALID");
-        fs.rmSync(path.join(site.state, "build.json"));
+        fs.rmSync(site.receipt);
         await refuse("BUILD_MISSING");
         tomorrow((data) => { delete data.files[reportFile]; });
         production.marker = { id: "unknown", generated_at: "2026-12-20T00:00:00.000Z" };
@@ -813,7 +853,7 @@ describe("operator", () => {
         await unchanged(EXIT.OK, []);
         tomorrow(loseResult);
         await unchanged(EXIT.BLOCKED, ["RESULT_LOST"]);
-        fs.rmSync(path.join(site.state, "build.json"));
+        fs.rmSync(site.receipt);
         await unchanged(EXIT.BLOCKED, ["BUILD_MISSING"]);
         build();
         production.down = true;

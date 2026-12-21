@@ -5,7 +5,6 @@ const path = require("node:path");
 const zlib = require("node:zlib");
 const { sha256 } = require("./publication-index.cjs");
 
-const STATE_DIR = ".publication";
 const LOCK_MAX_AGE_MS = 3 * 60 * 60 * 1000;
 const UNREADABLE_LOCK_MS = 60 * 1000;
 const RETRY = { recursive: true, force: true, maxRetries: 10, retryDelay: 200 };
@@ -52,8 +51,7 @@ function isRunning(pid) {
     }
 }
 
-function openStore(root) {
-    const dir = path.join(root, STATE_DIR);
+function openStore(dir) {
     const snapshots = path.join(dir, "snapshots");
     const file = (name) => path.join(dir, name);
     const readFile = (target) => {
@@ -126,4 +124,4 @@ function openStore(root) {
     return { dir, read, write, remove, loadIndex, saveSnapshot, publishRecord, savedRecords, prune, lock, snapshotDir };
 }
 
-module.exports = { STATE_DIR, hasData, openStore, publicationId, snapshotId };
+module.exports = { hasData, openStore, publicationId, snapshotId, writeAtomic };

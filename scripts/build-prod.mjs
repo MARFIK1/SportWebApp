@@ -4,6 +4,7 @@ import os from "os";
 import path from "path";
 import { fileURLToPath } from "url";
 import publicationBuild from "./lib/publication-build.cjs";
+import { buildReceipt } from "./lib/publication-site.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(__dirname, "..");
@@ -27,7 +28,7 @@ if (fs.existsSync(SOURCE_DATA_PATH)) {
             PREBUILD_CLEAN: "1",
         },
     });
-    publication = publicationBuild.startBuild(ROOT, DATA_BUILD_PATH);
+    publication = publicationBuild.startBuild(buildReceipt(ROOT), DATA_BUILD_PATH);
 } else if (fs.existsSync(PREBUILT_DATA_PATH)) {
     dataDir = PREBUILT_DATA_PATH;
     console.log("build-prod: using prebuilt .data snapshot\n");

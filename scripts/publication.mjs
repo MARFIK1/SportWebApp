@@ -1,6 +1,6 @@
 import path from "node:path";
 import { parseArgs } from "node:util";
-import { MARKER_URL, ROOT, reportsDir } from "./lib/publication-site.mjs";
+import { MARKER_URL, ROOT, buildReceipt, reportsDir, stateDir } from "./lib/publication-site.mjs";
 import publication from "./lib/publication-deploy.cjs";
 
 const USAGE = `npm run publication -- <command>
@@ -14,9 +14,9 @@ const { positionals: [command, ...ids], values } = parseArgs({
     options: { from: { type: "string" }, replaces: { type: "string" }, reason: { type: "string" }, root: { type: "string" } },
 });
 const root = values.root ? path.resolve(values.root) : ROOT;
-const options = { root, markerUrl: MARKER_URL, reportsDir: reportsDir(root) };
 
 try {
+    const options = { root, markerUrl: MARKER_URL, reportsDir: reportsDir(root), stateDir: stateDir(root), buildReceipt: buildReceipt(root) };
     if (command === "status") {
         publication.status(options);
     } else if (command === "accept" && ids.length) {
@@ -26,7 +26,7 @@ try {
         console.log("Publish now: npm run deploy:vercel");
     } else if (command === "init" && values.from) {
         const { id } = await publication.initialize({ ...options, from: path.resolve(values.from), replaces: values.replaces });
-        console.log(`baseline ${id} saved in ${root}`);
+        console.log(`baseline ${id} saved in ${options.stateDir}`);
     } else {
         console.log(USAGE);
         process.exitCode = command ? 1 : 0;

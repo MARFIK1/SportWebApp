@@ -27,7 +27,12 @@ const recorded = (name: string) => {
 };
 
 function run(script: string, ...args: string[]) {
+    return runWith({ SPORTWEBAPP_PUBLICATION_DIR: path.join(base, "state") }, script, ...args);
+}
+
+function runWith(extra: Record<string, string>, script: string, ...args: string[]) {
     const env = {
+        ...extra,
         PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, TEMP: path.join(base, "temp"), TMP: path.join(base, "temp"), TMPDIR: path.join(base, "temp"),
         PUBLICATION_STUB_DIR: stub, NODE_OPTIONS: `--require "${path.resolve("__tests__/helpers/publicationStub.cjs").replaceAll("\\", "/")}"`,
     } as unknown as NodeJS.ProcessEnv;
@@ -71,6 +76,33 @@ describe("real build and deploy scripts", () => {
         ]);
         expect(run("publication.mjs", "status").output).toContain(`published: ${id}`);
         expect(fs.readdirSync(path.join(base, "temp")).filter((name) => name.startsWith("sportwebapp-vercel-"))).toEqual([]);
+    });
+
+    it("keep the state outside the checkout and the build receipt with the build", () => {
+        expect(run("build-prod.mjs").status).toBe(0);
+        expect(run("vercel-deploy.mjs").status).toBe(0);
+        expect(fs.existsSync(path.join(base, "state", "current.json"))).toBe(true);
+        expect(fs.existsSync(path.join(root, "next-build", "publication-build.json"))).toBe(true);
+        expect(fs.readdirSync(root).sort()).toEqual([".vercel", "SofascoreData", "next-build", "package.json", "scripts"]);
+    });
+
+    it.each([
+        ["inside the checkout", () => path.join(root, ".publication")],
+        ["inside the temporary folder", () => path.join(base, "temp", "publication")],
+    ])("refuse a state folder %s", (_name, dir) => {
+        for (const [script, ...args] of [["vercel-deploy.mjs"], ["publication.mjs", "status"]]) {
+            const { status, output } = runWith({ SPORTWEBAPP_PUBLICATION_DIR: dir() }, script, ...args);
+            expect([status, output]).toEqual([1, expect.stringContaining(dir())]);
+        }
+        expect(fs.existsSync(dir())).toBe(false);
+        expect(recorded("vercel")).toEqual([]);
+    });
+
+    it("keep the state in ProgramData by default on Windows", () => {
+        const programData = path.join(base, "programdata");
+        const { status, output } = runWith({ ProgramData: programData }, "publication.mjs", "status");
+        if (process.platform !== "win32") return expect(status).toBe(1);
+        expect([status, output]).toEqual([0, expect.stringContaining(path.join(programData, "SportWebApp", "publication"))]);
     });
 
     const cut = (file: string) => write(file, fs.readFileSync(path.join(root, file), "utf8").slice(0, -20));

@@ -1,4 +1,5 @@
 import { execFileSync, execSync } from "node:child_process";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -12,6 +13,27 @@ export function reportsDir(root) {
     const custom = process.env.PREBUILD_SOURCE_REPORTS_DIR || process.env.SOFASCORE_REPORTS_DIR;
     return custom ? path.resolve(root, custom) : path.join(root, "SofascoreData", "reports");
 }
+
+const inside = (parent, dir) => {
+    const relative = path.relative(parent, dir);
+    return !relative || !(relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative));
+};
+
+// The state must outlive the checkout and %TEMP%: an older deploy script would upload a state folder inside
+// the checkout, and Windows Storage Sense deletes old files from %TEMP%.
+export function stateDir(root) {
+    const { SPORTWEBAPP_PUBLICATION_DIR: custom, ProgramData: programData } = process.env;
+    const chosen = custom || (programData && path.join(programData, "SportWebApp", "publication"));
+    if (!chosen) throw new Error("set SPORTWEBAPP_PUBLICATION_DIR to a lasting folder outside the checkout");
+    const dir = path.resolve(chosen);
+    for (const [place, parent] of [["the checkout", root], ["the temporary folder", os.tmpdir()]]) {
+        if (inside(parent, dir)) throw new Error(`the publication state cannot be kept in ${place}: ${dir}`);
+    }
+    return dir;
+}
+
+export const buildReceipt = (root) =>
+    path.resolve(root, process.env.NEXT_DIST_DIR || (process.env.VERCEL ? ".next" : "next-build"), "publication-build.json");
 
 export function runVercel(args, cwd) {
     const token = process.env.VERCEL_TOKEN;

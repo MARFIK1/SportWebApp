@@ -6,7 +6,7 @@ const path = require("node:path");
 const { changedFiles, fileHashes, refreshDates } = require("./publication-build.cjs");
 const { compare, finding, integrityFindings } = require("./publication-compare.cjs");
 const { buildIndex, listFiles } = require("./publication-index.cjs");
-const { STATE_DIR, hasData, openStore, publicationId, snapshotId } = require("./publication-store.cjs");
+const { hasData, openStore, publicationId, snapshotId } = require("./publication-store.cjs");
 
 const EXIT = { OK: 0, FAILED: 1, BLOCKED: 20, UNCONFIRMED: 21 };
 const HOUR_MS = 60 * 60 * 1000;
@@ -23,7 +23,7 @@ const LINK_FILES = new Set([".vercel/project.json", ".vercel/README.md", ".verce
 const LINK_IGNORES = new Set(["", ".vercel", ".env*", ".env*.local"]);
 const SKIPPED_ROOTS = new Set([
     "node_modules", ".next", "next-build", ".git", ".data", ".data-build", ".vercel-deploy-staging", ".venv", ".vscode",
-    "SofascoreData", "logs", "coverage", STATE_DIR,
+    "SofascoreData", "logs", "coverage",
 ]);
 
 function createContext(options) {
@@ -34,12 +34,13 @@ function createContext(options) {
         notify: () => {},
         wait: DEFAULT_WAIT,
         reportsDir: path.join(root, "SofascoreData", "reports"),
+        automationLock: path.join(root, "logs", "local-automation.lock"),
         freeBytes: (dir) => {
             const { bavail, bsize } = fs.statfsSync(dir);
             return bavail * bsize;
         },
         ...options,
-        store: openStore(root),
+        store: openStore(options.stateDir),
     };
 }
 
@@ -102,13 +103,13 @@ function settle({ store, now, log }, production, save) {
         attempt.stage === "deploying" && attempt.id !== production.id && now() - Date.parse(attempt.started_at) < PENDING_MAX_MS);
     if (save && open.length !== attempts.length) store.write("attempts.json", open);
     const pending = open.map((attempt) => loadBaseline(store, attempt.record)).filter(Boolean);
-    return { baseline, pending, problems: checkProduction(baseline, production) };
+    return { baseline, pending, problems: checkProduction(baseline, production, store.dir) };
 }
 
-function checkProduction(baseline, production) {
+function checkProduction(baseline, production, stateDir) {
     if (!baseline) {
         return [production.id
-            ? block("BASELINE_LOST", "baseline", `production serves ${production.id}, but its local record is gone; restore ${STATE_DIR} or initialise again`, production.id)
+            ? block("BASELINE_LOST", "baseline", `production serves ${production.id}, but its local record is gone; restore ${stateDir} or initialise again`, production.id)
             : block("BASELINE_MISSING", "baseline", "no baseline yet; run: npm run publication -- init --from <published snapshot>")];
     }
     const { record } = baseline;
@@ -120,8 +121,13 @@ function checkProduction(baseline, production) {
     return [block("PRODUCTION_UNKNOWN", "production", `production serves ${production.id ?? "no marker"}, expected ${expected}`, production.id)];
 }
 
-function readBuild(store) {
-    const build = store.read("build.json");
+function readBuild(receipt) {
+    let build = null;
+    try {
+        build = JSON.parse(fs.readFileSync(receipt, "utf8"));
+    } catch {
+        build = null;
+    }
     const problem = (detail) => ({ problems: [block("BUILD_MISSING", "build", `${detail}; run: npm run build:prod`)] });
     if (!build?.files) return problem("no finished production build");
     if (!fs.existsSync(path.join(build.data_dir, ".prebuild-manifest.json"))) return problem(`the snapshot of the last build is gone: ${build.data_dir}`);
@@ -172,7 +178,7 @@ function report(log, findings, limit = 20) {
 }
 
 async function decide(context, dataDirOf, save) {
-    const build = readBuild(context.store);
+    const build = readBuild(context.buildReceipt);
     if (build.problems.length) return { exitCode: EXIT.BLOCKED, findings: build.problems };
     const production = await pollMarker(context, context.wait.failedTimeoutMs, (marker) => marker.known);
     if (!production.known) return { exitCode: EXIT.UNCONFIRMED, findings: [], reason: `production cannot be read (${production.reason})` };
@@ -380,17 +386,49 @@ async function dryRun(options) {
     return decision;
 }
 
+// The scheduled refresh holds this file open without sharing while it runs, so init cannot read a snapshot it rebuilds.
+// A checkout without its logs folder has never been refreshed by the scheduler.
+function holdAutomationLock(file) {
+    if (!fs.existsSync(path.dirname(file))) return null;
+    try {
+        return fs.openSync(file, "a");
+    } catch (error) {
+        if (error.code === "EBUSY") throw new Error(`a scheduled refresh is running (${file}); run init again after it ends`);
+        throw error;
+    }
+}
+
+function missingReports(index, from, reportsDir) {
+    const { min, max } = index.window;
+    return fs.readdirSync(reportsDir)
+        .filter((day) => /^\d{4}-\d{2}-\d{2}$/.test(day) && (!min || day >= min) && (!max || day <= max))
+        .flatMap((day) => {
+            if (!index.days[day]?.status) return [day];
+            const saved = new Set(listFiles(path.join(from, "reports", day)));
+            return listFiles(path.join(reportsDir, day)).filter((file) => !saved.has(file)).map((file) => `${day}/${file}`);
+        });
+}
+
 async function initialize(options) {
     const context = createContext(options);
+    const lock = holdAutomationLock(context.automationLock);
+    try {
+        return await saveBaseline(context);
+    } finally {
+        if (lock !== null) fs.closeSync(lock);
+    }
+}
+
+async function saveBaseline(context) {
     const { store, from, replaces, reportsDir, now } = context;
+    const reports = path.join(from, "reports");
+    const files = fileHashes(reports);
     const { index } = buildIndex(from, { deriveWindow: true });
     if (index.problems.length) {
         throw new Error(index.problems.map((item) => `${item.path}: ${item.detail}`).join("\n"));
     }
-    const { min, max } = index.window;
-    const missing = fs.readdirSync(reportsDir).filter((day) =>
-        /^\d{4}-\d{2}-\d{2}$/.test(day) && (!min || day >= min) && (!max || day <= max) && !index.days[day]?.status);
-    if (missing.length) throw new Error(`the snapshot has no reports for ${missing.join(", ")}; they exist in ${reportsDir}`);
+    const missing = missingReports(index, from, reportsDir);
+    if (missing.length) throw new Error(`the snapshot lacks ${missing.join(", ")}; they exist in ${reportsDir}`);
 
     const production = await pollMarker(context, context.wait.failedTimeoutMs, (marker) => marker.known);
     if (!production.known) throw new Error(`production cannot be read (${production.reason})`);
@@ -402,8 +440,10 @@ async function initialize(options) {
     const unlock = store.lock(now());
     if (!unlock) throw new Error("another publication is running");
     try {
-        checkSpace(context, path.join(from, "reports"));
-        store.saveSnapshot(id, index, path.join(from, "reports"));
+        checkSpace(context, reports);
+        store.saveSnapshot(id, index, reports);
+        const changed = [...changedFiles(files, fileHashes(reports)), ...changedFiles(files, fileHashes(path.join(store.snapshotDir(id), "reports")))];
+        if (changed.length) throw new Error(`the snapshot changed while it was saved, e.g. ${changed[0]}; build again and repeat init`);
         store.publishRecord({
             id, source: "init", generated_at: index.generated_at, production_id: production.id, published_at: index.generated_at, history: [],
         });
@@ -433,6 +473,7 @@ function status(options) {
     const current = store.read("current.json");
     const blocked = store.read("blocked.json");
     const hours = (time) => `${Math.round((now() - Date.parse(time)) / HOUR_MS)} h ago`;
+    log(`state: ${store.dir}`);
     log(current
         ? `published: ${current.id} (${current.source}), ${current.published_at}, ${hours(current.published_at)}`
         : "no baseline");

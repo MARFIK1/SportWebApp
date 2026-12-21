@@ -4,7 +4,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { MARKER_URL, ROOT, VERCEL_PROD_DOMAIN, notifyWindows, reportsDir, runVercel } from "./lib/publication-site.mjs";
+import { MARKER_URL, ROOT, VERCEL_PROD_DOMAIN, buildReceipt, notifyWindows, reportsDir, runVercel, stateDir } from "./lib/publication-site.mjs";
 import publication from "./lib/publication-deploy.cjs";
 
 const STALE_STAGING_MIN_AGE_MS = 60 * 60 * 1000;
@@ -27,10 +27,22 @@ function cleanupStaleStaging() {
 
 const args = process.argv.slice(2);
 const unknown = args.filter((arg) => arg !== "--dry-run");
-const options = { root: ROOT, markerUrl: MARKER_URL, reportsDir: reportsDir(ROOT), runVercel, notify: notifyWindows };
+
+function readOptions() {
+    try {
+        return { root: ROOT, markerUrl: MARKER_URL, reportsDir: reportsDir(ROOT), stateDir: stateDir(ROOT), buildReceipt: buildReceipt(ROOT), runVercel, notify: notifyWindows };
+    } catch (error) {
+        console.error(error.message);
+        return null;
+    }
+}
+
+const options = unknown.length ? null : readOptions();
 
 if (unknown.length) {
     console.error(`unknown option: ${unknown.join(" ")}`);
+    process.exitCode = 1;
+} else if (!options) {
     process.exitCode = 1;
 } else if (args.length) {
     process.exitCode = (await publication.dryRun(options)).exitCode;

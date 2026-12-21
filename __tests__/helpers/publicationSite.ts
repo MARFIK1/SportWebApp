@@ -50,7 +50,8 @@ export class Production {
 
 export class Site {
     root = fs.mkdtempSync(path.join(os.tmpdir(), "publication-site-"));
-    state = path.join(this.root, ".publication");
+    state = fs.mkdtempSync(path.join(os.tmpdir(), "publication-state-"));
+    receipt = path.join(this.root, "next-build", "publication-build.json");
     dataDir = path.join(this.root, "data-build");
     reports = path.join(this.root, "SofascoreData", "reports");
     data: Snapshot = snapshot();
@@ -60,7 +61,7 @@ export class Site {
         this.write("public/logo.png", "logo");
         this.write("app/page.tsx", "page");
         this.write(".env.local", "SECRET=1");
-        this.write(".gitignore", "/.data/\n/.publication/\n");
+        this.write(".gitignore", "/.data/\n/next-build/\n");
         this.write(".vercel/project.json", LINK);
         this.write("logs/daily.log", "log");
     }
@@ -74,6 +75,10 @@ export class Site {
     read(file: string) {
         const target = path.join(this.state, file);
         return fs.existsSync(target) ? JSON.parse(fs.readFileSync(target, "utf8")) : null;
+    }
+
+    receiptBody() {
+        return fs.existsSync(this.receipt) ? JSON.parse(fs.readFileSync(this.receipt, "utf8")) : null;
     }
 
     writeData() {
@@ -96,6 +101,6 @@ export class Site {
     }
 
     remove() {
-        fs.rmSync(this.root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+        for (const dir of [this.root, this.state]) fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
 }
