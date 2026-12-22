@@ -135,6 +135,14 @@ describe("publication comparison", () => {
         expect(result.notes).toEqual(notes);
     });
 
+    it("blocks a score corrected only in the raw data until it is accepted once", () => {
+        const correct = (data: Snapshot) => { findRaw(data, 2).home_score = 3; };
+        const { blocks, findings } = run(correct);
+        expect(blocks).toEqual(["CORRECTION_CONFLICT"]);
+        expect(findings[0]).toMatchObject({ acceptable: true, detail: expect.stringContaining("raw data: finished 3-1") });
+        expect(run(() => {}, { base: correct }).findings).toEqual([]);
+    });
+
     describe("identity of a match", () => {
         const renumber = (next: Snapshot, from: number, to: number) => { find(next, from).event_id = to; };
         const withoutForecast = (base: Snapshot) => { find(base, 2).prematch_forecasts = undefined; };

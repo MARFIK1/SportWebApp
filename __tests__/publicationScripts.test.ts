@@ -41,7 +41,8 @@ function runWith(extra: Record<string, string>, script: string, ...args: string[
 }
 
 beforeEach(() => {
-    base = fs.mkdtempSync(path.join(os.tmpdir(), "publication-scripts-"));
+    // On macOS the temporary folder is a symlink, but the scripts see the checkout under its real path.
+    base = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), "publication-scripts-"));
     [root, stub] = [path.join(base, "site"), path.join(base, "stub")];
     for (const dir of ["site", "stub", "temp"]) fs.mkdirSync(path.join(base, dir));
     fs.cpSync("scripts", path.join(root, "scripts"), { recursive: true });
@@ -101,8 +102,15 @@ describe("real build and deploy scripts", () => {
     it("keep the state in ProgramData by default on Windows", () => {
         const programData = path.join(base, "programdata");
         const { status, output } = runWith({ ProgramData: programData }, "publication.mjs", "status");
-        if (process.platform !== "win32") return expect(status).toBe(1);
         expect([status, output]).toEqual([0, expect.stringContaining(path.join(programData, "SportWebApp", "publication"))]);
+    });
+
+    it("ask for a state folder when the system has no default one", () => {
+        for (const [script, ...args] of [["vercel-deploy.mjs"], ["publication.mjs", "status"]]) {
+            const { status, output } = runWith({}, script, ...args);
+            expect([status, output]).toEqual([1, expect.stringContaining("set SPORTWEBAPP_PUBLICATION_DIR")]);
+        }
+        expect(recorded("vercel")).toEqual([]);
     });
 
     const cut = (file: string) => write(file, fs.readFileSync(path.join(root, file), "utf8").slice(0, -20));
@@ -121,7 +129,8 @@ describe("real build and deploy scripts", () => {
         const { status, output } = run("vercel-deploy.mjs");
         expect([status, output]).toEqual([20, expect.stringContaining(code)]);
         expect(recorded("vercel")).toEqual([]);
-        expect(recorded("notices")).toEqual([expect.stringContaining(code)]);
+        // The desktop notification exists only on Windows.
+        expect(recorded("notices")).toEqual(process.platform === "win32" ? [expect.stringContaining(code)] : []);
     });
 
     it("do not publish an old .data directory when the build output is gone", () => {
