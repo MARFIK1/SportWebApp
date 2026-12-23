@@ -13,6 +13,7 @@ module.exports = {
       '<rootDir>/SofascoreData/reports',
     ],
     testPathIgnorePatterns: [
+      '<rootDir>/__tests__/helpers',
       '<rootDir>/.data',
       '<rootDir>/.data-build',
       '<rootDir>/.data.stale-*',

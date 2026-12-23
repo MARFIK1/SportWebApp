@@ -360,6 +360,32 @@ https://sport-web-app-eight.vercel.app
 
 For a different Vercel project, link and configure Vercel locally, set the required environment variables, then run the deploy command. Pushing Git commits alone does not upload the local `.data` snapshot. The local deploy flow builds and deploys the snapshot explicitly.
 
+### Publication check
+
+`npm run deploy:vercel` publishes only the snapshot of the last finished `npm run build:prod`, byte for byte, and only when it has lost nothing compared with the last published one. It stops when a report day, match, result or saved pre-match forecast is gone or went back, when the result after 90 minutes or the kickoff that decides whether a forecast counts is lost or changes without evidence, when a file is broken, or when it is not known what production serves. Matches are compared by event id; names are used only for a published row without an id. A correction confirmed by the raw data, a moved match and days that leave the 30-day window pass.
+
+| Exit code | Meaning |
+| --- | --- |
+| `0` | published, and production serves the new marker |
+| `1` | the deployment failed, the previous version stays online |
+| `20` | blocked, the log has `[PUBLICATION_BLOCKED]` and the reasons |
+| `21` | not confirmed: production could not be read or still serves the old marker after 5 minutes; the next run settles it |
+
+The last published state, with the last two report sets, is kept outside the checkout and outside `%TEMP%`: in `%ProgramData%\SportWebApp\publication` on Windows, or in `SPORTWEBAPP_PUBLICATION_DIR` when it is set (required on other systems). A folder inside the checkout or `%TEMP%` is refused. Every checkout on one machine shares this state, because they all publish to the same production. The receipt of the last build is `next-build/publication-build.json`. Production serves only `/publication.json` with the publication id and the snapshot time. Every deployment gets its own id, also when the data did not change, so an old marker never confirms a new deployment.
+
+```powershell
+npm run publication:check                 # decision for the current build, changes nothing
+npm run publication -- status             # state folder, published version, blocked changes with their ids
+npm run publication -- accept <id> --reason "match annulled by the league"
+npm run publication -- init --root <daily checkout> --from "$env:TEMP\sportwebapp-data-build"
+```
+
+- **First run:** nothing is published until `init` saves the snapshot that is online now. Run it in your own PowerShell window right after a successful deployment, before Windows Storage Sense cleans `%TEMP%`. It refuses a snapshot that lacks a report day or a file of one that exists in `SofascoreData/reports`, a copy that differs from the snapshot, and a run while the scheduled refresh holds `logs/local-automation.lock`.
+- **Blocked by a real loss:** restore the data, for example from `snapshots/<id>/reports` in the state folder, and build again. The next good run publishes by itself.
+- **Blocked by an intended change:** accept the listed ids and deploy again. A consent covers only those changes, works for one publication and expires after 72 hours. Broken files, a forecast saved for another match, a missing build and an unknown production state cannot be accepted.
+- **Lost state folder:** run `init` with the published snapshot, or give up the old baseline with `--replaces <id shown in the message>`. An older copy of the folder does not match the production marker and is blocked.
+- **Another machine:** stop the scheduled tasks on the old one, check that `status` shows no open attempt, copy the state folder, set `SPORTWEBAPP_PUBLICATION_DIR`, build and run `publication:check` before the first deployment. Only one machine may publish.
+
 ## Tests
 
 ```bash

@@ -91,6 +91,7 @@ function sanitizeExportMetadata(value) {
 }
 
 module.exports = {
+    addCalendarDaysYmd,
     filterMatchesByCutoff,
     isValidYmd,
     isYmdWithinBounds,

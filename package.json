@@ -33,7 +33,9 @@
     "cache:team-logos": "node scripts/cache-team-logos-browser.mjs",
     "cache:team-logos:browser": "node scripts/cache-team-logos-browser.mjs",
     "cache:team-logos:node": "node scripts/cache-team-logos.mjs",
-    "deploy:vercel": "node scripts/vercel-deploy.mjs"
+    "deploy:vercel": "node scripts/vercel-deploy.mjs",
+    "publication": "node scripts/publication.mjs",
+    "publication:check": "node scripts/vercel-deploy.mjs --dry-run"
   },
   "dependencies": {
     "@heroicons/react": "^2.2.0",

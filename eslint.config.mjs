@@ -11,6 +11,7 @@ export default defineConfig([
         ".data-thesis-demo-*/**",
         ".data.stale-*/**",
         ".next/**",
+        ".publication/**",
         "next-build/**",
         "next-build-thesis-demo/**",
         ".venv/**",
