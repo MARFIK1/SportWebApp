@@ -2,10 +2,12 @@ import "./globals.css";
 import type { Metadata } from "next";
 import { Inter } from "next/font/google";
 import AppHeader from "./components/common/AppHeader";
+import DataFreshnessNotice from "./components/common/DataFreshnessNotice";
 import ThemeProvider from "./components/common/ThemeProvider";
 import LanguageProvider from "./components/common/LanguageProvider";
 import { getServerLocale } from "@/app/util/i18n/getLocale";
 import { getServerTheme } from "@/app/util/i18n/getTheme";
+import { loadOperationalStatus } from "@/app/util/data/predictionService";
 
 const inter = Inter({ subsets: ["latin"] });
 
@@ -44,6 +46,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                         <div className="flex min-h-dvh w-full min-w-0 overflow-x-hidden">
                             <div className="flex min-w-0 flex-1 flex-col overflow-x-hidden">
                                 <AppHeader />
+                                <DataFreshnessNotice status={loadOperationalStatus()} locale={locale} />
                                 <main className="min-w-0 flex-1 overflow-x-hidden bg-[radial-gradient(circle_at_top_left,_rgba(16,185,129,0.10),_transparent_30%),linear-gradient(180deg,_#f8fafc_0%,_#eef2f7_100%)] dark:bg-[radial-gradient(circle_at_top_left,_rgba(16,185,129,0.12),_transparent_32%),linear-gradient(180deg,_#0b1220_0%,_#111827_48%,_#0b1220_100%)]">
                                     {children}
                                 </main>

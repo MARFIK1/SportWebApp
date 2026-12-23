@@ -198,6 +198,8 @@ const BLOCKED_RUNS_ALERT = 3;
 const UNCONFIRMED_ALERT_MS = 24 * 60 * 60 * 1000;
 const HISTORY_LOST_ALERT_MS = 7 * 24 * 60 * 60 * 1000;
 const BACKLOG_LOOKBACK_DAYS = 30;
+// One daily refresh plus 12 hours for a late run.
+const PUBLIC_STALE_MS = 36 * 60 * 60 * 1000;
 
 // Same rules and wording as alerts() in SofascoreData/refresh_backlog.py.
 
@@ -220,6 +222,13 @@ export function sourceHealthAlerts(health: SourceHealth | null | undefined, now:
         );
     }
     return alerts;
+}
+
+/** When the published data was last up to date, or null while it is recent enough or the time is unknown. */
+export function staleDataSince(status: OperationalStatusArtifact | null, now: Date = new Date()): string | null {
+    const updated = [status?.source_health?.last_confirmed_at, status?.generated_at]
+        .find((value) => value && Number.isFinite(Date.parse(value)));
+    return updated && now.getTime() - Date.parse(updated) > PUBLIC_STALE_MS ? updated : null;
 }
 
 export type ReportFreshnessStatus = "current" | "lagging" | "stale" | "missing";
