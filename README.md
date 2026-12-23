@@ -395,6 +395,8 @@ npm run typecheck:test
 npm run lint
 ```
 
+GitHub Actions runs the web and Python tests on Linux and Windows for every pull request and every push to `main` (`.github/workflows/tests.yml`). It never deploys. `typecheck:test` is not part of it yet, because it still reports known errors.
+
 ## Repository Hygiene
 
 - keep secrets in `.env.local` or Vercel environment variables, never in committed files
