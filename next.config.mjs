@@ -2,6 +2,9 @@
 const nextConfig = {
     reactStrictMode: true,
     distDir: process.env.NEXT_DIST_DIR || ".next",
+    // next dev would otherwise write an AGENTS.md file into the repository.
+    agentRules: false,
+    experimental: { agentUpgrade: false },
     async headers() {
         return [
             {
