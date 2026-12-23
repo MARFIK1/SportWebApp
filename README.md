@@ -248,9 +248,11 @@ Run `npm run offline:stage -- morning` to reset. Stage switches write the report
 Install Python dependencies:
 
 ```bash
-pip install -r SofascoreData/requirements.txt
+pip install -r SofascoreData/requirements-lock.txt
 python -m nbstripout --install
 ```
+
+`requirements-lock.txt` pins the versions for daily work, and GitHub Actions tests them. `requirements.txt` lists only the direct dependencies. `thesis/requirements-lock.txt` is the frozen environment of the thesis; do not update it.
 
 On Windows, if notebook output stripping needs a repo-local Python path:
 
