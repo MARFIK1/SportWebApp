@@ -1,6 +1,8 @@
 export interface SofascoreMatch {
     event_id: number;
     date: string;
+    /** Kick-off as HH:MM in Polish time. */
+    time?: string;
     round: number;
     home_team_id: number;
     home_team: string;

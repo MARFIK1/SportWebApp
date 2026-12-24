@@ -136,7 +136,7 @@ export default function SearchBarForm() {
                 aria-controls={showSearchPanel ? (showResults ? listboxId : panelId) : undefined}
                 aria-activedescendant={showResults && focusedIndex >= 0 ? `${listboxId}-option-${focusedIndex}` : undefined}
                 aria-busy={status === "loading"}
-                className="w-full rounded-xl border border-gray-200 bg-gray-100 px-3 py-2.5 text-gray-900 outline-none transition-colors placeholder:text-gray-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 dark:border-gray-700 dark:bg-gray-800 dark:text-white"
+                className="w-full rounded-xl border border-gray-200 bg-gray-100 px-3 py-2.5 text-gray-900 outline-none transition-colors placeholder:text-gray-600 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 dark:border-gray-700 dark:bg-gray-800 dark:text-white dark:placeholder:text-gray-400"
             />
             {showSearchPanel && (
                 <div

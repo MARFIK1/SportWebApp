@@ -10,7 +10,7 @@ export default function Navbar() {
     const { locale, setLocale, t } = useLanguage();
     const { theme, toggle } = useTheme();
     const languageLabel = locale === "en" ? "Zmień na polski" : "Switch to English";
-    const themeLabel = theme === "dark" ? "Light mode" : "Dark mode";
+    const themeLabel = t(theme === "dark" ? "theme_to_light" : "theme_to_dark");
 
     const actions = (
         <>

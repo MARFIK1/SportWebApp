@@ -3,11 +3,11 @@ import {
     detectWorldCupFormat,
 } from "@/app/match/[id]/bracketConfig";
 import { resolveSofascoreMatchResult } from "@/app/util/predictions/matchResult";
+import { isWorldCupPlaceholderTeamName } from "@/app/util/predictions/worldCupSlotNames";
 import {
     buildWorldCupSlotCandidatePairs,
     candidatePairForLoserPlaceholder,
     candidatePairForWinnerPlaceholder,
-    isWorldCupPlaceholderTeamName,
     resolveWorldCupPredictionMatches,
     type WorldCupSlotCandidate,
     type WorldCupSlotCandidatePair,

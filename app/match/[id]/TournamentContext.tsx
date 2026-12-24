@@ -14,6 +14,7 @@ import {
 import {
     buildGroupStageEventIds,
     detectTournamentGroups,
+    withWorldCupLetters,
     type TournamentGroup,
 } from "@/app/util/tournament/tournamentGroups";
 import type { SofascoreMatch } from "@/types/sofascore";
@@ -158,7 +159,8 @@ function resolveDisplayMatch(
 }
 
 function resolveCurrentGroup(matches: SofascoreMatch[], groupStageEventIds: Set<number>, homeTeamId: number, awayTeamId: number): TournamentGroup | null {
-    return detectTournamentGroups(matches, groupStageEventIds).find((group) =>
+    const groups = detectTournamentGroups(matches, groupStageEventIds);
+    return (withWorldCupLetters(groups) ?? groups).find((group) =>
         group.teamIds.includes(homeTeamId) || group.teamIds.includes(awayTeamId)
     ) ?? null;
 }

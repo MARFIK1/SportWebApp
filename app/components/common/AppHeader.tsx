@@ -157,7 +157,10 @@ export default function AppHeader() {
         const mediaQuery = window.matchMedia(MOBILE_QUERY);
 
         const syncHeaderHeight = () => {
-            setHeaderHeight(mediaQuery.matches ? (headerRef.current?.offsetHeight ?? 0) : 0);
+            const height = headerRef.current?.offsetHeight ?? 0;
+            setHeaderHeight(mediaQuery.matches ? height : 0);
+            // Keeps what the keyboard or a link scrolls to from ending up under the header.
+            document.documentElement.style.scrollPaddingTop = `${height + 8}px`;
         };
 
         syncHeaderHeight();

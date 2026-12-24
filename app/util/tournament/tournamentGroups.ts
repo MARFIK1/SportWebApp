@@ -10,6 +10,15 @@ export interface TournamentGroup {
     matches: SofascoreMatch[];
 }
 
+/** The first drawn team of each World Cup group, from group A on. */
+const WORLD_CUP_GROUP_HEADS: Record<string, string[]> = {
+    2010: ["South Africa", "Argentina", "England", "Germany", "Netherlands", "Italy", "Brazil", "Spain"],
+    2014: ["Brazil", "Spain", "Colombia", "Uruguay", "Switzerland", "Argentina", "Germany", "Belgium"],
+    2018: ["Russia", "Portugal", "France", "Argentina", "Brazil", "Germany", "Belgium", "Poland"],
+    2022: ["Qatar", "England", "Argentina", "France", "Spain", "Belgium", "Brazil", "Portugal"],
+    2026: ["Mexico", "Canada", "Brazil", "USA", "Germany", "Netherlands", "Belgium", "Spain", "France", "Argentina", "Portugal", "England"],
+};
+
 interface GroupStageFormat {
     groupStageMatchCount: number;
 }
@@ -101,6 +110,21 @@ export function detectTournamentGroups(matches: SofascoreMatch[], groupStageEven
             teamNames,
             matches: group.matches,
         }));
+}
+
+/**
+ * Detected groups are lettered in the order of their first matches, which is not the order of the draw.
+ * Returns the groups with the letters of the World Cup draw, or null when they are not known.
+ */
+export function withWorldCupLetters(groups: TournamentGroup[]): TournamentGroup[] | null {
+    const year = groups[0]?.matches[0]?.date.slice(0, 4);
+    const heads = WORLD_CUP_GROUP_HEADS[year ?? ""];
+    if (heads?.length !== groups.length) return null;
+    const lettered = heads.flatMap((head, index) => {
+        const group = groups.find(({ teamIds, teamNames }) => teamIds.some((id) => teamNames.get(id) === head));
+        return group ? [{ ...group, letter: GROUP_LETTERS[index] }] : [];
+    });
+    return new Set(lettered.map(({ teamIds }) => teamIds)).size === groups.length ? lettered : null;
 }
 
 export function partitionTournamentMatches(matches: SofascoreMatch[], format: GroupStageFormat) {

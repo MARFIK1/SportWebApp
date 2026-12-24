@@ -70,7 +70,7 @@
 .jump { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; color: var(--muted); font-size: 13px; font-weight: 600; }
 .jump select { min-width: 0; flex: 1; max-width: 320px; padding: 6px 8px; border: 1px solid var(--rule); border-radius: 6px; color: var(--ink); background: var(--paper); font-weight: 600; }
 .jump option { color: var(--ink); background: var(--paper); }
-.league { scroll-margin-top: 76px; margin-bottom: 14px; border: 1px solid var(--rule); border-radius: 6px; overflow: hidden; background: var(--paper); }
+.league { margin-bottom: 14px; border: 1px solid var(--rule); border-radius: 6px; overflow: hidden; background: var(--paper); }
 .leagueHeader { min-height: 36px; gap: 6px; padding: 0 10px 0 6px; background: var(--band); border-bottom: 1px solid var(--rule); }
 .leagueHeader h2 { min-width: 0; margin: 0; font-size: 14px; font-weight: 720; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .leagueHeader h2 a:hover { text-decoration: underline; }
@@ -104,7 +104,6 @@
     gap: var(--gap);
     align-items: center;
     padding: 5px 10px;
-    scroll-margin-top: 5rem;
     border-top: 1px solid var(--rule);
 }
 .leagueHeader + .row { border-top: 0; }
@@ -198,11 +197,10 @@
     .segment a, .filters a { padding-inline: 8px; font-size: 12.5px; }
     .toolbar { gap: 4px 12px; }
     .summary { order: 3; width: 100%; font-size: 12px; }
-    .league { scroll-margin-top: 9rem; }
     .jump select { max-width: none; }
     .filters { margin-left: 0; }
     .columns { display: none; }
-    .row { grid-template-columns: var(--time-col) minmax(0, 1fr) var(--open-col); row-gap: 3px; padding: 6px 8px; scroll-margin-top: 9rem; }
+    .row { grid-template-columns: var(--time-col) minmax(0, 1fr) var(--open-col); row-gap: 3px; padding: 6px 8px; }
     .forecast { grid-column: 2; grid-row: 2; }
     .open { grid-column: 3; grid-row: 1; }
     .team .star { opacity: .45; }

@@ -9,7 +9,8 @@ import { getTranslations } from "./util/i18n/translations";
 import { expandYmdDateRange, isWithinAppDataCutoff, normalizeReportDate, todayYmd } from "./util/data/dateUtils";
 import type { PredictionMatch } from "@/types/predictions";
 import { formatScorePair, resolveSofascoreMatchResult } from "./util/predictions/matchResult";
-import { isWorldCupPlaceholderTeamName, resolveWorldCupReportMatches } from "./util/predictions/worldCupSlotResolver";
+import { isWorldCupPlaceholderTeamName } from "./util/predictions/worldCupSlotNames";
+import { resolveWorldCupReportMatches } from "./util/predictions/worldCupSlotResolver";
 
 export const metadata: Metadata = {
     title: "Home",

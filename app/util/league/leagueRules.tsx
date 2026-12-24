@@ -140,14 +140,6 @@ const LEAGUE_STANDING_RULES: Record<string, LeagueStandingRuleSet> = {
     },
 };
 
-const ZONE_COLORS: Record<StandingZoneKind, string> = {
-    champions: "bg-emerald-500",
-    europa: "bg-blue-500",
-    conference: "bg-cyan-400",
-    relegationPlayoff: "bg-amber-400",
-    relegation: "bg-red-500",
-};
-
 const ZONE_LABEL_KEYS: Record<StandingZoneKind, string> = {
     champions: "zone_champions_league",
     europa: "zone_europa_league",
@@ -210,10 +202,6 @@ export function getStandingZones(leagueSlug: string, teamsCount: number, season?
         .filter((zone): zone is StandingZone => zone !== null);
 }
 
-export function getPositionZone(position: number, zones: StandingZone[]): StandingZone | undefined {
-    return zones.find((zone) => position >= zone.from && position <= zone.to);
-}
-
 export function getStandingTeamZones(leagueSlug: string, season?: string): StandingTeamZoneRule[] {
     const ruleSet = LEAGUE_STANDING_RULES[leagueSlug];
     if (!ruleSet) return [];
@@ -235,10 +223,6 @@ export function getTeamStandingZone(
         if (zone.teamIds?.includes(teamId)) return true;
         return zone.teamNames?.some((name) => normalizeTeamName(name) === normalizedName) ?? false;
     });
-}
-
-export function standingZoneColor(kind: StandingZoneKind): string {
-    return ZONE_COLORS[kind];
 }
 
 export function standingZoneLabelKey(kind: StandingZoneKind): string {

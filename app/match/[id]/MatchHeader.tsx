@@ -13,7 +13,7 @@ import s from "./Match.module.css";
 export interface HeaderTeam {
     id: number;
     name: string;
-    /** Teams that can still take this place in the bracket. */
+    /** Teams that can still take this place in the bracket; empty when none is known yet. */
     candidates?: { teamId: number }[];
     /** Results of the last league matches, the oldest first. */
     form: FormResult[];
@@ -28,9 +28,9 @@ function Team({ team, away, favorite, onFavorite }: {
     const logos = team.candidates ?? [{ teamId: team.id }];
     const known = !team.candidates && team.id > 0;
     return <div className={s.team} data-side={away ? "away" : "home"}>
-        <span className={s.crests}>
+        {logos.length > 0 && <span className={s.crests}>
             {logos.map(({ teamId }) => <TeamLogo key={teamId} teamId={teamId} alt="" size={104} loading="eager" className={s.crest} />)}
-        </span>
+        </span>}
         <p className={s.teamName}>{known ? <Link href={`/team/${team.id}`} prefetch={false}>{team.name}</Link> : team.name}</p>
         <div className={s.teamInfo}>
             {team.form.length > 0 && <span className={s.form} title={t("match_form_title")}>

@@ -14,7 +14,7 @@ import ModelsPanel from "./ModelsPanel";
 import TeamsPanel from "./TeamsPanel";
 import MatchTabs, { type MatchTab } from "./MatchTabs";
 import MatchStatistics, { type StatItem } from "./MatchStatistics";
-import { getServerLocale } from "@/app/util/i18n/getLocale";
+import { getServerLocale, getServerT } from "@/app/util/i18n/getLocale";
 import { getTranslations } from "@/app/util/i18n/translations";
 import { normalizeReportDate } from "@/app/util/data/dateUtils";
 import { isFinishedMatchStatus } from "@/app/util/data/matchStatus";
@@ -30,6 +30,7 @@ import TournamentContext from "./TournamentContext";
 import { computeWorldCupBracketSlots, detectWorldCupFormat } from "./bracketConfig";
 import { findPredictionMatch, hasMatchForecast, repairMatchAnalysis, resolveMatchDisplayState } from "./matchData";
 import { parseScorePair, resolveSofascoreMatchResult, scoreAfter90 } from "@/app/util/predictions/matchResult";
+import { isWorldCupPlaceholderTeamName, teamLabel } from "@/app/util/predictions/worldCupSlotNames";
 import { buildWorldCupSlotCandidatePairs, candidatePairForWinnerPlaceholder, formatWorldCupSlotCandidatePair, resolveWorldCupCandidatePlaceholderName, resolveWorldCupPredictionMatches, type WorldCupSlotCandidatePair } from "@/app/util/predictions/worldCupSlotResolver";
 import s from "./Match.module.css";
 
@@ -384,8 +385,8 @@ function resolveReportBackedSeasonMatches(
     return matches.map((match) => resolveReportBackedMatchTeams(match, predictionsByEventId.get(match.event_id), teamIds));
 }
 
-function displayTeamName(teamName: string, candidatePair: WorldCupSlotCandidatePair | null): string {
-    return candidatePair ? formatWorldCupSlotCandidatePair(candidatePair, " / ") : teamName;
+function displayTeamName(teamName: string, candidatePair: WorldCupSlotCandidatePair | null, t: (key: string) => string): string {
+    return candidatePair ? formatWorldCupSlotCandidatePair(candidatePair, " / ") : teamLabel(teamName, t);
 }
 
 function resolvePredictionCandidateNames(match: PredictionMatch, candidatePairs: Map<number, WorldCupSlotCandidatePair>): PredictionMatch {
@@ -395,9 +396,10 @@ function resolvePredictionCandidateNames(match: PredictionMatch, candidatePairs:
     return { ...match, home_team: homeTeam, away_team: awayTeam };
 }
 
-function headerTeam(id: number, name: string, pair: WorldCupSlotCandidatePair | null, form: HeaderTeam["form"]): HeaderTeam {
+function headerTeam(id: number, sourceName: string, name: string, pair: WorldCupSlotCandidatePair | null, form: HeaderTeam["form"]): HeaderTeam {
     const candidates = pair ? (pair.winner ? [pair.winner] : [pair.home, pair.away]).map(({ teamId }) => ({ teamId })) : undefined;
-    return { id, name, candidates, form };
+    // A place without a team has no crest, page or star.
+    return { id, name, candidates: candidates ?? (isWorldCupPlaceholderTeamName(sourceName) ? [] : undefined), form };
 }
 
 export async function generateMetadata({ params, searchParams }: PageProps): Promise<Metadata> {
@@ -443,8 +445,9 @@ export async function generateMetadata({ params, searchParams }: PageProps): Pro
     const metadataCandidatePairs = metadataFormat
         ? buildWorldCupSlotCandidatePairs(resolvedMetadataMatches, metadataSlotByEventId, predictionMatches)
         : new Map<number, WorldCupSlotCandidatePair>();
-    const metadataHomeTeam = displayTeamName(match.home_team, candidatePairForWinnerPlaceholder(match.home_team, metadataCandidatePairs));
-    const metadataAwayTeam = displayTeamName(match.away_team, candidatePairForWinnerPlaceholder(match.away_team, metadataCandidatePairs));
+    const t = await getServerT();
+    const metadataHomeTeam = displayTeamName(match.home_team, candidatePairForWinnerPlaceholder(match.home_team, metadataCandidatePairs), t);
+    const metadataAwayTeam = displayTeamName(match.away_team, candidatePairForWinnerPlaceholder(match.away_team, metadataCandidatePairs), t);
     const matchResult = resolveSofascoreMatchResult(match, null);
     const score = matchResult.regularScore ? ` ${matchResult.regularScore.home}-${matchResult.regularScore.away}` : "";
     return {
@@ -519,8 +522,8 @@ export default async function Match({ params, searchParams }: PageProps) {
         : new Map<number, WorldCupSlotCandidatePair>();
     const homeCandidatePair = candidatePairForWinnerPlaceholder(match.home_team, worldCupSlotCandidatePairs);
     const awayCandidatePair = candidatePairForWinnerPlaceholder(match.away_team, worldCupSlotCandidatePairs);
-    const displayHomeTeam = displayTeamName(match.home_team, homeCandidatePair);
-    const displayAwayTeam = displayTeamName(match.away_team, awayCandidatePair);
+    const displayHomeTeam = displayTeamName(match.home_team, homeCandidatePair, t);
+    const displayAwayTeam = displayTeamName(match.away_team, awayCandidatePair, t);
     const displayPredMatch = predMatch && (hasMatchForecast(predMatch) || latestRecordMarkets(predMatch)) ? resolvePredictionCandidateNames(predMatch, worldCupSlotCandidatePairs) : null;
     const leagueTableContext = competition.compType === "league" ? resolveLeagueTableContext(sameSeasonMatches) : null;
     const leagueStandings = leagueTableContext
@@ -678,8 +681,8 @@ export default async function Match({ params, searchParams }: PageProps) {
                     {match.round > 0 && `, ${t(competition.compType === "league" ? "match_league_round" : "match_cup_round")} ${match.round}`}
                 </span>
             </nav>
-            <MatchHeader home={headerTeam(match.home_team_id, displayHomeTeam, homeCandidatePair, homeForm.results)}
-                away={headerTeam(match.away_team_id, displayAwayTeam, awayCandidatePair, awayForm.results)}
+            <MatchHeader home={headerTeam(match.home_team_id, match.home_team, displayHomeTeam, homeCandidatePair, homeForm.results)}
+                away={headerTeam(match.away_team_id, match.away_team, displayAwayTeam, awayCandidatePair, awayForm.results)}
                 main={finalScore ? `${finalScore.home}:${finalScore.away}` : kickoffTime ?? "–"} notes={headerNotes} />
             {displayPredMatch ? <ForecastPitch homeTeam={displayHomeTeam} awayTeam={displayAwayTeam} status={displayStatus}
                 score90={score90} after90={after90} buckets={loadConsensusConfidenceBuckets()} />
