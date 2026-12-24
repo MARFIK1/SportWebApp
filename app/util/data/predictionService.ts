@@ -64,7 +64,6 @@ export interface DiagnosticLeagueAccuracy {
     accuracy_pct: number;
 }
 
-
 export interface CompetitionReliabilityRow {
     competitionKey: string;
     total: number;
@@ -778,7 +777,6 @@ export const loadMatchEventSnapshot = cache((
     return { ...snapshot, events: snapshot.events.filter(isTimelineEvent) };
 });
 
-
 function isLineupPlayer(value: unknown): value is MatchLineupPlayer {
     if (!value || typeof value !== "object") return false;
     const player = value as Partial<MatchLineupPlayer>;
@@ -804,8 +802,6 @@ function isPlayerOfTheMatch(value: unknown): value is MatchPlayerOfTheMatch {
         player.selection_method === "official"
     );
 }
-
-
 
 function isLineupSide(value: unknown): value is MatchLineupSide {
     if (!value || typeof value !== "object") return false;
@@ -1075,11 +1071,6 @@ export const loadOperationalStatus = cache((): OperationalStatusArtifact | null 
     };
 });
 
-export function getLatestReportDate(): string | null {
-    const dates = listReportDates();
-    return dates.length > 0 ? dates[dates.length - 1] : null;
-}
-
 export function getMatchPrediction(report: PredictionReport, matchId: string | number): PredictionMatch | undefined {
     const numericId = typeof matchId === "number" ? matchId : Number.parseInt(matchId, 10);
     if (Number.isFinite(numericId)) {
@@ -1088,10 +1079,6 @@ export function getMatchPrediction(report: PredictionReport, matchId: string | n
     }
 
     return report.matches.find((m) => m.id === String(matchId));
-}
-
-export function getMatchesByLeague(report: PredictionReport, league: string): PredictionMatch[] {
-    return report.matches.filter((m) => m.league === league);
 }
 
 export function getModelAccuracySummary(report: PredictionReport): Record<string, ModelAccuracy> {

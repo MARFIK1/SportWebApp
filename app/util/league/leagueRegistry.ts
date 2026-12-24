@@ -76,14 +76,6 @@ export function getCompetitionBySlug(slug: string): Competition | undefined {
     return bySlug.get(slug);
 }
 
-export function getCompetitionByTournamentId(id: number): Competition | undefined {
-    return byTournamentId.get(id);
-}
-
-export function getCompetitionByDataPath(path: string): Competition | undefined {
-    return byDataPath.get(path);
-}
-
 export function resolveCompetitionByDataPath(dataPath: string): Competition | undefined {
     const direct = byDataPath.get(dataPath);
     if (direct) return direct;
@@ -98,19 +90,9 @@ export function getAllCompetitions(): Competition[] {
     return competitions;
 }
 
-export function getCompetitionsByType(type: CompetitionType): Competition[] {
-    return competitions.filter((c) => c.compType === type);
-}
-
 export function getLeagues(): Competition[] {
     return competitions
         .filter((c) => c.compType === "league")
-        .sort((a, b) => a.priority - b.priority);
-}
-
-export function getTopLeagues(): Competition[] {
-    return competitions
-        .filter((c) => c.compType === "league" && c.priority <= 5)
         .sort((a, b) => a.priority - b.priority);
 }
 
@@ -123,8 +105,4 @@ export function getCompetitionDisplayGroup(comp: Competition | undefined): numbe
 
 export function getCompetitionDisplayPriority(comp: Competition | undefined): number {
     return getCompetitionDisplayGroup(comp) * 1000 + (comp?.priority ?? 999);
-}
-
-export function isFeaturedCompetition(comp: Competition | undefined): boolean {
-    return getCompetitionDisplayGroup(comp) <= 1;
 }

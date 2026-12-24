@@ -394,14 +394,6 @@ export interface PlayerInfo {
     team: string;
 }
 
-export function loadLineups(competition: Competition, seasonFile: string): MatchLineup[] {
-    const lineupsDir = path.join(DATA_DIR, competition.dataPath, "lineups");
-    const fileName = "lineups_" + seasonFile;
-    const filePath = path.join(lineupsDir, fileName);
-    const data = readJson<{ metadata: Record<string, unknown>; lineups: MatchLineup[] }>(filePath);
-    return (data?.lineups ?? []).filter((lineup) => isWithinAppDataCutoff(lineup.date));
-}
-
 export function findMatchInCompetitions(eventId: number, competitions: Competition[]): { match: SofascoreMatch; competition: Competition } | null {
     return getMatchIndex(competitions).get(eventId) ?? null;
 }
@@ -445,25 +437,6 @@ export function buildMatchLookupMaps(competitions: Competition[]): MatchLookupMa
 
 export function buildTeamIdMap(competitions: Competition[]): Map<string, number> {
     return new Map(Object.entries(buildMatchLookupMaps(competitions).teamIds));
-}
-
-export interface MatchLineup {
-    match_id: string;
-    event_id: number;
-    date: string;
-    season: string;
-    home_team: string;
-    away_team: string;
-    home: {
-        formation: string;
-        starters: PlayerInfo[];
-        substitutes: PlayerInfo[];
-    };
-    away: {
-        formation: string;
-        starters: PlayerInfo[];
-        substitutes: PlayerInfo[];
-    };
 }
 
 export function loadLatestPlayers(competition: Competition): Record<string, PlayerInfo[]> {

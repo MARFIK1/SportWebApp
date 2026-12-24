@@ -128,7 +128,7 @@ function runPrebuild(options: RunOptions): Run {
             fs.writeFileSync(path.join(reportsDir, directory, fileName), JSON.stringify(body, null, 2));
         }
 
-        const env: Record<string, string> = {};
+        const env = {} as NodeJS.ProcessEnv;
         for (const [key, value] of Object.entries(process.env)) {
             if (value === undefined || key.startsWith("PREBUILD_") || key === "SOFASCORE_REPORTS_DIR" || key === "REPORT_TIME_ZONE") {
                 continue;
@@ -191,6 +191,10 @@ function runPrebuild(options: RunOptions): Run {
 }
 
 const contracts = (run: Run) => run.manifest?.prediction_model_contracts as Contracts;
+const activeReleases = (run: Run) => {
+    if (!run.manifest) throw new Error("prebuild wrote no manifest:\n" + run.output);
+    return run.manifest.active_model_releases.variants;
+};
 const GATE_FAILED = "prediction model contract gate failed";
 
 describe("prebuild model release gate", () => {
@@ -206,7 +210,7 @@ describe("prebuild model release gate", () => {
         });
 
         expect(run.code).toBe(0);
-        const active = run.manifest?.active_model_releases.variants;
+        const active = activeReleases(run);
         expect(active.without_odds).toMatchObject({ artifact_id: ACTIVE.without_odds, artifact_id_source: "legacy" });
         expect(active.with_odds).toMatchObject({ artifact_id: ACTIVE.with_odds, artifact_id_source: "legacy" });
         expect(contracts(run)).toMatchObject({ stale_unfinished: [], stale_unfinished_historical: [], unverified_unfinished: [] });
@@ -237,7 +241,7 @@ describe("prebuild model release gate", () => {
         });
 
         expect(run.code).toBe(0);
-        const active = run.manifest?.active_model_releases.variants;
+        const active = activeReleases(run);
         expect(active.without_odds).toMatchObject({ artifact_id: "model-explicit00000000000a", artifact_id_source: "explicit" });
         expect(active.with_odds).toMatchObject({
             artifact_id: legacyFile.expected_artifact_id,

@@ -5,10 +5,6 @@ export function cachedTeamLogoUrl(teamId: number): string {
     return `/team-logos/${teamId}.png`;
 }
 
-export function teamLogoUrl(teamId: number): string {
-    return cachedTeamLogoUrl(teamId);
-}
-
 export function remoteTeamLogosAllowed(): boolean {
     return process.env.NEXT_PUBLIC_DISABLE_REMOTE_LOGOS !== "1";
 }

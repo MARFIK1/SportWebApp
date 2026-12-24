@@ -2,10 +2,9 @@ import {
     getConsensusConfidence,
     getConsensusDecisionPolicyOverride,
     getConsensusProbabilityLeader,
-    getPredictionSignals,
     getPredictionStrength,
 } from "@/app/util/predictions/confidence";
-import type { ConsensusPrediction, PredictionMatch } from "@/types/predictions";
+import type { ConsensusPrediction } from "@/types/predictions";
 
 function consensus(
     prediction: "HOME" | "DRAW" | "AWAY",
@@ -41,19 +40,5 @@ describe("prediction confidence", () => {
         const homeConsensus = consensus("HOME", { HOME: 52, DRAW: 24, AWAY: 24 }, "7/9", true);
 
         expect(getConsensusDecisionPolicyOverride(homeConsensus)).toBeNull();
-    });
-
-    it("builds signals from the active prediction variant", () => {
-        const rootConsensus = consensus("HOME", { HOME: 60, DRAW: 20, AWAY: 20 }, "8/9");
-        const activeConsensus = consensus("DRAW", { HOME: 39.5, DRAW: 28.3, AWAY: 32.2 });
-        const match = {
-            comp_type: "international",
-            predictions: { consensus: rootConsensus },
-        } as unknown as PredictionMatch;
-
-        const signalTypes = getPredictionSignals(match, { consensus: activeConsensus }).map((signal) => signal.type);
-
-        expect(signalTypes).toContain("low_confidence");
-        expect(signalTypes).toContain("neutral_international");
     });
 });

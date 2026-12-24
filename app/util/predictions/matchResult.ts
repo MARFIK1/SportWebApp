@@ -261,26 +261,6 @@ export function resolveSofascoreMatchResult(
     };
 }
 
-export function resolvedWinnerName(
-    state: ResolvedMatchResult,
-    homeTeam: string,
-    awayTeam: string,
-): string | null {
-    if (!state.actualResult) return null;
-    if (state.actualResult === "HOME") return homeTeam;
-    if (state.actualResult === "AWAY") return awayTeam;
-    return null;
-}
-
-export function penaltyAdvancer(
-    state: ResolvedMatchResult,
-    homeTeam: string,
-    awayTeam: string,
-): string | null {
-    if (!state.decidedByPenalties) return null;
-    return resolvedWinnerName(state, homeTeam, awayTeam);
-}
-
 function resolvedCorrectness(
     prediction: MatchResult | null | undefined,
     state: ResolvedMatchResult,
@@ -375,11 +355,4 @@ export function normalizePredictionMatchResult(match: PredictionMatch): Predicti
         predictions,
         prediction_variants: predictionVariants,
     };
-}
-
-export function predictionCorrectness(
-    prediction: MatchResult | null | undefined,
-    match: PredictionMatch,
-): boolean | null {
-    return resolvedCorrectness(prediction, resolvePredictionMatchResult(match));
 }

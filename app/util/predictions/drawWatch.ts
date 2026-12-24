@@ -61,8 +61,3 @@ function buildDrawWatchSignal(model: string, prediction: ModelPrediction | undef
 export function getDrawWatchSignalFromPredictions(predictions: PredictionMatch["predictions"] | undefined): DrawWatchSignal | null {
     return buildDrawWatchSignal(DRAW_WATCH_MODEL, predictions?.[DRAW_WATCH_MODEL]);
 }
-
-export function getDrawWatchSignalFromModels(models: [string, ModelPrediction][] | undefined): DrawWatchSignal | null {
-    const entry = models?.find(([model]) => model === DRAW_WATCH_MODEL);
-    return buildDrawWatchSignal(entry?.[0] ?? DRAW_WATCH_MODEL, entry?.[1]);
-}
