@@ -1,540 +1,326 @@
 "use client";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDownIcon } from "@heroicons/react/24/outline";
-import { PredictionMatch, ModelPrediction, ConsensusPrediction } from "@/types/predictions";
+
+import { useMemo, useRef, useState, type ReactNode } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import {
+    AdjustmentsHorizontalIcon, CalendarDaysIcon, ChevronLeftIcon, ChevronRightIcon, InformationCircleIcon, StarIcon, XMarkIcon,
+} from "@heroicons/react/24/outline";
 import { useLanguage } from "@/app/components/common/LanguageProvider";
 import TeamLogo from "@/app/components/common/TeamLogo";
-import ConsensusSummary from "./ConsensusSummary";
-import { getMatchAgreementCount, getMatchConsensusConfidence, isHighConfidenceMatch } from "@/app/util/predictions/confidence";
-import { getDrawWatchSignalFromPredictions } from "@/app/util/predictions/drawWatch";
-import {
-    getTeamFavoriteKey,
-} from "@/app/util/favorites/favorites";
+import type { ConsensusConfidenceBucketRow } from "@/app/util/data/predictionService";
+import { getTeamFavoriteKey } from "@/app/util/favorites/favorites";
 import { useStoredFavorites } from "@/app/util/favorites/useStoredFavorites";
-import { resolvePredictionMatchResult } from "@/app/util/predictions/matchResult";
-import { settleConsensusResult, settleSavedResultPicks } from "@/app/util/predictions/marketSettlement";
-import { consensusRowDisplay } from "./consensusRow";
-import { isFinishedMatchStatus, isUpcomingMatchStatus } from "@/app/util/data/matchStatus";
+import { getProbabilityScale } from "@/app/util/predictions/confidence";
+import { kickoffTime } from "@/app/util/predictions/kickoff";
+import { settleSavedResultPicks } from "@/app/util/predictions/marketSettlement";
+import type { MatchResult, ModelPrediction, PredictionMatch } from "@/types/predictions";
+import {
+    bucketRange, contestedRows, formatPercent, matchesFilter, similarPicks, sortRows, strongRows, toBoardRow,
+    type BoardFilter, type BoardRow, type BoardSort,
+} from "./predictionBoard";
+import s from "./Predictions.module.css";
+
+type Translate = (key: string) => string;
 
 interface PredictionsClientProps {
     matches: PredictionMatch[];
     leagues: { dataPath: string; name: string; count: number; slug: string }[];
     teamIds: Record<string, number>;
+    date: string;
+    dates: string[];
+    basePath: string;
+    buckets: ConsensusConfidenceBucketRow[];
+    /** The "how reliable are these picks" panel, rendered on the server. */
+    children?: ReactNode;
 }
 
-type MatchViewFilter = "all" | "favorites" | "drawWatch" | "highConfidence" | "finished" | "upcoming";
-type MatchSort = "default" | "confidence" | "agreement" | "drawProbability" | "kickoff";
+const OUTCOMES: [MatchResult, string, string][] = [["HOME", "1", "board_home_win"], ["DRAW", "X", "draw"], ["AWAY", "2", "board_away_win"]];
+const FILTERS: [BoardFilter, string][] = [
+    ["all", "filter_all_matches"], ["highConfidence", "filter_high_confidence"], ["contested", "filter_contested"],
+    ["drawWatch", "filter_draw_watch"], ["favorites", "favorites"], ["finished", "filter_finished"], ["upcoming", "filter_upcoming"],
+];
+const SORTS: [BoardSort, string][] = [
+    ["kickoff", "sort_kickoff"], ["confidence", "sort_confidence"], ["agreement", "sort_agreement"], ["drawProbability", "sort_draw_probability"],
+];
+const HIGHLIGHTS = 5;
+const FIRST_ROWS = 10;
 
-function getDrawProbability(match: PredictionMatch): number {
-    return getDrawWatchSignalFromPredictions(match.predictions)?.drawProbability ?? 0;
-}
-
-function kickoffValue(match: PredictionMatch): number {
-    const [hour = "99", minute = "99"] = (match.start_time || "").split(":");
-    const h = Number.parseInt(hour, 10);
-    const m = Number.parseInt(minute, 10);
-    if (!Number.isFinite(h) || !Number.isFinite(m)) return 9999;
-    return h * 60 + m;
-}
-
-function getLeagueDataPath(match: PredictionMatch): string {
-    return `${match.comp_type}/${match.league}`;
-}
-
-function matchMatchesFavorites(
-    match: PredictionMatch,
-    favoriteLeagueKeys: Set<string>,
-    favoriteTeamKeys: Set<string>,
-    teamIds: Record<string, number>,
-    leagueSlugByDataPath: Map<string, string>,
-): boolean {
-    const dataPath = getLeagueDataPath(match);
-    const slug = leagueSlugByDataPath.get(dataPath);
-    if (favoriteLeagueKeys.has(dataPath) || (slug && favoriteLeagueKeys.has(slug))) {
-        return true;
-    }
-
-    const homeKey = getTeamFavoriteKey(teamIds[match.home_team] ?? null, match.home_team);
-    const awayKey = getTeamFavoriteKey(teamIds[match.away_team] ?? null, match.away_team);
-    return favoriteTeamKeys.has(homeKey) || favoriteTeamKeys.has(awayKey);
-}
-
-function matchPassesViewFilter(match: PredictionMatch, filter: MatchViewFilter): boolean {
-    if (filter === "drawWatch") return Boolean(getDrawWatchSignalFromPredictions(match.predictions));
-    if (filter === "highConfidence") return isHighConfidenceMatch(match);
-    if (filter === "finished") return isFinishedMatchStatus(match.status);
-    if (filter === "upcoming") return isUpcomingMatchStatus(match.status);
-    return true;
-}
-
-function sortMatches(matches: PredictionMatch[], sortBy: MatchSort): PredictionMatch[] {
-    const sorted = [...matches];
-    if (sortBy === "confidence") {
-        return sorted.sort((a, b) => getMatchConsensusConfidence(b) - getMatchConsensusConfidence(a) || getMatchAgreementCount(b) - getMatchAgreementCount(a));
-    }
-    if (sortBy === "agreement") {
-        return sorted.sort((a, b) => getMatchAgreementCount(b) - getMatchAgreementCount(a) || getMatchConsensusConfidence(b) - getMatchConsensusConfidence(a));
-    }
-    if (sortBy === "drawProbability") {
-        return sorted.sort((a, b) => getDrawProbability(b) - getDrawProbability(a) || getMatchConsensusConfidence(b) - getMatchConsensusConfidence(a));
-    }
-    if (sortBy === "kickoff") {
-        return sorted.sort((a, b) => kickoffValue(a) - kickoffValue(b));
-    }
-    return sorted;
-}
+const whole = (value: number | null) => value === null ? "–" : `${Math.round(value)}%`;
+const symbol = (pick: MatchResult | null) => OUTCOMES.find(([outcome]) => outcome === pick)?.[1] ?? "–";
 
 export function SavedPickResult({ saved, prediction, t }: {
     saved: ReturnType<typeof settleSavedResultPicks>[string] | undefined;
     prediction: string | null;
-    t: ReturnType<typeof useLanguage>["t"];
+    t: Translate;
 }) {
     if (!saved || saved.prediction !== prediction) {
-        return <span className="text-xs text-gray-500 dark:text-gray-400">{t("unconfirmed_forecast")}</span>;
+        return <span className={s.muted}>{t("unconfirmed_forecast")}</span>;
     }
-    return (
-        <span
-            className={`text-xs font-bold ${saved.correct ? "text-emerald-400" : "text-red-400"}`}
-            aria-label={saved.correct ? t("correct") : t("incorrect")}
-            role="img"
-        >
-            <span aria-hidden="true">{saved.correct ? "\u2713" : "\u2717"}</span>
-        </span>
-    );
+    return <span className={saved.correct ? s.good : s.bad} aria-label={saved.correct ? t("correct") : t("incorrect")} role="img">
+        <span aria-hidden="true">{saved.correct ? "✓" : "✗"}</span>
+    </span>;
 }
 
-export default function PredictionsClient({ matches, leagues, teamIds }: PredictionsClientProps) {
-    const { t } = useLanguage();
-    const [selectedLeague, setSelectedLeague] = useState<string>("all");
-    const [viewFilter, setViewFilter] = useState<MatchViewFilter>("all");
-    const [sortBy, setSortBy] = useState<MatchSort>("default");
-    const [leagueMenuOpen, setLeagueMenuOpen] = useState(false);
-    const [expandedMatch, setExpandedMatch] = useState<string | null>(null);
+export function PickCells({ row, t }: { row: BoardRow; t: Translate }) {
+    if (!row.pick) return <span className={s.noForecast}>{t("no_forecast")}</span>;
+    return <span className={s.cells}>{OUTCOMES.map(([outcome, label]) =>
+        <span key={outcome} data-picked={outcome === row.pick || undefined}>
+            <small>{label}</small>{outcome === row.pick && <span className={s.hidden}> ({t("board_pick")}) </span>}
+            <b>{whole(row.probabilities[outcome])}</b>
+        </span>)}
+    </span>;
+}
+
+export function RowTags({ row, t }: { row: BoardRow; t: Translate }) {
+    return <>
+        {row.settled && <span className={s.tag} data-tone={row.settled === "correct" ? "good" : "bad"}>
+            <span aria-hidden="true">{row.settled === "correct" ? "✓" : "✗"}</span> {t(row.settled)}
+        </span>}
+        {row.unconfirmed && <span className={s.tag}>{t("unconfirmed_forecast")}</span>}
+        {row.drawWatch && <span className={s.tag} data-tone="warn">{t("draw_watch")}</span>}
+        {row.drawByRule && !row.drawWatch && <span className={s.tag} data-tone="warn">{t("board_draw_rule_tag")}</span>}
+    </>;
+}
+
+function ProbabilityBar({ row }: { row: BoardRow }) {
+    return <>
+        <span className={s.split} aria-hidden="true">{OUTCOMES.map(([outcome]) =>
+            <i key={outcome} data-picked={outcome === row.pick || undefined} style={{ flexGrow: row.probabilities[outcome] ?? 0 }} />)}
+        </span>
+        <span className={s.splitValues}>{OUTCOMES.map(([outcome, label]) =>
+            <span key={outcome} data-picked={outcome === row.pick || undefined}>{label} · {whole(row.probabilities[outcome])}</span>)}
+        </span>
+    </>;
+}
+
+export function MatchDetails({ row, buckets, href, locale, t }: {
+    row: BoardRow; buckets: ConsensusConfidenceBucketRow[]; href: string | null; locale: string; t: Translate;
+}) {
+    const models = Object.entries(row.match.predictions).filter(([name]) => name !== "consensus") as [string, ModelPrediction][];
+    const saved = settleSavedResultPicks(row.match);
+    const judged = models.some(([name]) => saved[name]);
+    const similar = row.pick ? similarPicks(row.confidence, buckets) : null;
+    return <>
+        {row.pick && <p>
+            <b>{symbol(row.pick)} · {t(OUTCOMES.find(([outcome]) => outcome === row.pick)![2])}.</b>{" "}
+            {row.agreement && t("board_agreement_sentence").replace("{count}", String(row.agreement.count)).replace("{total}", String(row.agreement.total))}{" "}
+            {similar && t("board_similar_sentence").replace("{range}", bucketRange(similar, t))
+                .replace("{correct}", String(similar.correct)).replace("{total}", String(similar.total))}
+        </p>}
+        {row.drawByRule && <p className={s.muted}>{t("board_draw_rule")}</p>}
+        {row.unconfirmed && <p className={s.muted}>{t("board_unconfirmed_note")}</p>}
+        {row.result.isFinished && !row.unconfirmed && models.length > 0 && !judged && <p className={s.muted}>{t("board_models_unsaved")}</p>}
+        {models.length > 0 && <table className={s.models}>
+            <thead><tr>
+                <th scope="col">{t("model")}</th>
+                {OUTCOMES.map(([outcome, label]) => <th key={outcome} scope="col">{label}</th>)}
+                {judged && <th scope="col">{t("result")}</th>}
+            </tr></thead>
+            <tbody>{models.map(([name, model]) => {
+                const scale = getProbabilityScale(model.probabilities);
+                return <tr key={name}>
+                    <th scope="row">{name}</th>
+                    {OUTCOMES.map(([outcome]) => {
+                        const value = model.probabilities?.[outcome];
+                        const picked = model.prediction === outcome;
+                        return <td key={outcome} data-picked={picked || undefined}>
+                            {typeof value === "number" ? formatPercent(value * scale, locale) : "–"}
+                            {picked && <span className={s.hidden}> ({t("board_pick")})</span>}
+                        </td>;
+                    })}
+                    {judged && <td><SavedPickResult saved={saved[name]} prediction={model.prediction} t={t} /></td>}
+                </tr>;
+            })}</tbody>
+        </table>}
+        {href && <Link className={s.matchLink} href={href} prefetch={false}>{t("board_open_match")}<ChevronRightIcon aria-hidden="true" /></Link>}
+    </>;
+}
+
+export default function PredictionsClient({ matches, leagues, teamIds, date, dates, basePath, buckets, children }: PredictionsClientProps) {
+    const { locale, t } = useLanguage();
+    const router = useRouter();
     const [favorites] = useStoredFavorites();
-    const matchRefs = useRef<Record<string, HTMLDivElement | null>>({});
-    const pendingScrollMatch = useRef<string | null>(null);
+    const [league, setLeague] = useState("all");
+    const [filter, setFilter] = useState<BoardFilter>("all");
+    const [sort, setSort] = useState<BoardSort>("kickoff");
+    const [expanded, setExpanded] = useState<string | null>(null);
+    const [showAll, setShowAll] = useState(false);
+    const [controlsOpen, setControlsOpen] = useState(false);
+    const help = useRef<HTMLDialogElement>(null);
 
-    const favoriteLeagueKeys = useMemo(() => new Set(favorites.leagues), [favorites.leagues]);
-    const favoriteTeamKeys = useMemo(() => new Set(favorites.teams), [favorites.teams]);
-    const leagueSlugByDataPath = useMemo(
-        () => new Map(leagues.map((league) => [league.dataPath, league.slug])),
-        [leagues],
-    );
+    const rows = useMemo(() => matches.map(toBoardRow), [matches]);
+    const leagueByKey = new Map(leagues.map(item => [item.dataPath, item]));
+    const activeLeague = leagueByKey.has(league) ? league : "all";
+    const isFavorite = ({ match, leagueKey }: BoardRow) =>
+        favorites.leagues.includes(leagueKey) || favorites.leagues.includes(leagueByKey.get(leagueKey)?.slug ?? leagueKey)
+        || [match.home_team, match.away_team].some(name => favorites.teams.includes(getTeamFavoriteKey(teamIds[name] ?? null, name)));
 
-    const leagueFiltered = selectedLeague === "all"
-        ? matches
-        : matches.filter((m) => `${m.comp_type}/${m.league}` === selectedLeague);
-    const favoritesFiltered = leagueFiltered.filter((match) => (
-        matchMatchesFavorites(match, favoriteLeagueKeys, favoriteTeamKeys, teamIds, leagueSlugByDataPath)
-    ));
-    const viewFiltered = viewFilter === "favorites"
-        ? favoritesFiltered
-        : leagueFiltered.filter((match) => matchPassesViewFilter(match, viewFilter));
-    const filtered = sortMatches(
-        viewFiltered,
-        sortBy,
-    );
-    const viewFilterOptions: { key: MatchViewFilter; label: string; count: number }[] = [
-        { key: "all", label: t("filter_all_matches"), count: leagueFiltered.length },
-        { key: "favorites", label: t("favorites_only"), count: favoritesFiltered.length },
-        { key: "drawWatch", label: t("filter_draw_watch"), count: leagueFiltered.filter((match) => matchPassesViewFilter(match, "drawWatch")).length },
-        { key: "highConfidence", label: t("filter_high_confidence"), count: leagueFiltered.filter((match) => matchPassesViewFilter(match, "highConfidence")).length },
-        { key: "finished", label: t("filter_finished"), count: leagueFiltered.filter((match) => matchPassesViewFilter(match, "finished")).length },
-        { key: "upcoming", label: t("filter_upcoming"), count: leagueFiltered.filter((match) => matchPassesViewFilter(match, "upcoming")).length },
-    ];
-    const sortOptions: { key: MatchSort; label: string }[] = [
-        { key: "default", label: t("sort_default") },
-        { key: "confidence", label: t("sort_confidence") },
-        { key: "agreement", label: t("sort_agreement") },
-        { key: "drawProbability", label: t("sort_draw_probability") },
-        { key: "kickoff", label: t("sort_kickoff") },
-    ];
-    const leagueOptions = [
-        { dataPath: "all", name: t("all_leagues"), count: matches.length },
-        ...leagues,
-    ];
-    const selectedLeagueOption = leagueOptions.find((league) => league.dataPath === selectedLeague) ?? leagueOptions[0];
+    const leagueRows = activeLeague === "all" ? rows : rows.filter(row => row.leagueKey === activeLeague);
+    const list = sortRows(leagueRows.filter(row => matchesFilter(row, filter, isFavorite)), sort);
+    const strong = strongRows(leagueRows);
+    const contested = contestedRows(leagueRows);
+    const shortened = filter === "all" && !showAll && list.length > FIRST_ROWS + 2;
+    const activeControls = [activeLeague !== "all", filter !== "all", sort !== "kickoff"].filter(Boolean).length;
+    const index = dates.indexOf(date);
+    const dayFormat = new Intl.DateTimeFormat(locale === "pl" ? "pl-PL" : "en-GB", {
+        weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC",
+    });
 
-    useEffect(() => {
-        if (!expandedMatch || pendingScrollMatch.current !== expandedMatch) {
-            return;
-        }
+    const goTo = (next: string) => router.push(`${basePath}?date=${next}`);
+    const choose = (next: BoardFilter) => { setFilter(next); setExpanded(null); };
+    const reset = () => { choose("all"); setLeague("all"); setSort("kickoff"); };
+    const leagueName = (row: BoardRow) => leagueByKey.get(row.leagueKey)?.name ?? row.leagueKey;
+    const toggleProps = (key: string) => ({
+        type: "button" as const,
+        "aria-expanded": expanded === key,
+        "aria-controls": `prediction-${key}`,
+        onClick: () => setExpanded(expanded === key ? null : key),
+    });
+    const details = (key: string, row: BoardRow) => expanded === key && <div id={`prediction-${key}`} className={s.details}>
+        <MatchDetails row={row} buckets={buckets} locale={locale} t={t}
+            href={row.match.event_id ? `/match/${row.match.event_id}?date=${date}` : null} />
+    </div>;
 
-        const frame = window.requestAnimationFrame(() => {
-            matchRefs.current[expandedMatch]?.scrollIntoView({
-                behavior: "smooth",
-                block: "start",
-            });
-            pendingScrollMatch.current = null;
-        });
-
-        return () => window.cancelAnimationFrame(frame);
-    }, [expandedMatch]);
-
-    const toggleExpandedMatch = (matchId: string, isExpanded: boolean) => {
-        if (isExpanded) {
-            pendingScrollMatch.current = null;
-            setExpandedMatch(null);
-            return;
-        }
-
-        pendingScrollMatch.current = matchId;
-        setExpandedMatch(matchId);
+    const status = (row: BoardRow) => {
+        const { isFinished, displayStatus } = row.result;
+        if (isFinished) return t("matchday_full_time");
+        return displayStatus === "inprogress" ? t("live") : displayStatus === "postponed" || displayStatus === "canceled" ? t(displayStatus) : null;
     };
 
-    const outcomeLabel = (outcome: ModelPrediction["prediction"]) => {
-        if (!outcome) return "-";
-        if (outcome === "HOME") return t("home_short");
-        if (outcome === "AWAY") return t("away_short");
-        return t("draw_short");
-    };
+    function team(name: string, goals: number | null) {
+        return <span className={s.team}>
+            {teamIds[name] ? <TeamLogo teamId={teamIds[name]} size={18} alt="" /> :
+                <span aria-hidden="true" className={s.badge}>{name.split(/\s+/).slice(0, 2).map(part => part[0]).join("")}</span>}
+            <span className={s.name}>{name}</span>
+            {goals !== null && <b className={s.goals}>{goals}</b>}
+        </span>;
+    }
 
-    return (
-        <div className="min-w-0">
-            <div className="mb-4 sm:hidden">
-                <label className="mb-2 block text-xs font-bold uppercase tracking-[0.18em] text-gray-500 dark:text-gray-400" htmlFor="league-filter-button">
-                    {t("all_leagues")}
-                </label>
-                <div className="rounded-xl border border-gray-200 bg-white shadow-sm shadow-slate-900/5 dark:border-white/10 dark:bg-gray-900">
-                    <button
-                        id="league-filter-button"
-                        type="button"
-                        onClick={() => setLeagueMenuOpen((open) => !open)}
-                        aria-expanded={leagueMenuOpen}
-                        aria-controls="league-filter-options"
-                        className="flex w-full min-w-0 items-center justify-between gap-3 px-3 py-3 text-left text-sm font-semibold text-gray-900 outline-none transition-colors focus:ring-2 focus:ring-inset focus:ring-emerald-500/40 dark:text-white"
-                    >
-                        <span className="min-w-0 truncate">
-                            {selectedLeagueOption.name} ({selectedLeagueOption.count})
-                        </span>
-                        <ChevronDownIcon
-                            className={`h-4 w-4 shrink-0 text-gray-400 transition-transform dark:text-gray-500 ${leagueMenuOpen ? "rotate-180" : ""}`}
-                            aria-hidden="true"
-                        />
-                    </button>
+    function highlight(area: string, row: BoardRow) {
+        const key = `${area}-${row.match.id}`;
+        const { match, result: { regularScore } } = row;
+        return <li key={key}>
+            <button className={s.highlight} {...toggleProps(key)}>
+                <span className={s.pair}>
+                    <span data-picked={row.pick === "HOME" || undefined}>{match.home_team}</span>
+                    {regularScore ? <b> {regularScore.home}:{regularScore.away} </b> : " – "}
+                    <span data-picked={row.pick === "AWAY" || undefined}>{match.away_team}</span>
+                </span>
+                <span className={s.big}>{whole(row.confidence)}</span>
+                <span className={s.meta}>
+                    <b>{symbol(row.pick)} · {t(OUTCOMES.find(([outcome]) => outcome === row.pick)?.[2] ?? "no_forecast")}</b>
+                    <span>{kickoffTime(match)} · {leagueName(row)}</span>
+                    {row.agreement && <span>{row.agreement.count}/{row.agreement.total} {t("board_models")}</span>}
+                    <RowTags row={row} t={t} />
+                </span>
+                <ProbabilityBar row={row} />
+            </button>
+            {details(key, row)}
+        </li>;
+    }
 
-                    {leagueMenuOpen && (
-                        <div id="league-filter-options" className="border-t border-gray-200 p-1 dark:border-white/10">
-                            <div
-                                className="scrollbar-app max-h-72 overflow-y-auto overscroll-contain"
-                                data-header-scroll-ignore="true"
-                                onTouchMove={(event) => event.stopPropagation()}
-                                onTouchStart={(event) => event.stopPropagation()}
-                                onWheel={(event) => event.stopPropagation()}
-                            >
-                                {leagueOptions.map((league) => {
-                                    const selected = selectedLeague === league.dataPath;
-                                    return (
-                                        <button
-                                            key={league.dataPath}
-                                            type="button"
-                                            onClick={() => {
-                                                setSelectedLeague(league.dataPath);
-                                                setExpandedMatch(null);
-                                                setLeagueMenuOpen(false);
-                                            }}
-                                            className={`flex w-full min-w-0 items-center justify-between gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-semibold transition-colors ${
-                                                selected
-                                                    ? "bg-emerald-600 text-white"
-                                                    : "text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-white/[0.06]"
-                                            }`}
-                                        >
-                                            <span className="min-w-0 truncate">{league.name}</span>
-                                            <span className={`shrink-0 text-xs ${selected ? "text-white/80" : "text-gray-400 dark:text-gray-500"}`}>
-                                                {league.count}
-                                            </span>
-                                        </button>
-                                    );
-                                })}
-                            </div>
-                        </div>
-                    )}
-                </div>
+    function highlights(area: "strong" | "contested", title: string, items: BoardRow[], empty: string, more: BoardFilter) {
+        return <section className={s.panel} aria-labelledby={`board-${area}`}>
+            <header><h2 id={`board-${area}`}>{t(title)}</h2>{items.length > 0 && <span className={s.count}>{items.length}</span>}</header>
+            {items.length ? <ul>{items.slice(0, HIGHLIGHTS).map(row => highlight(area, row))}</ul> : <p className={s.empty}>{t(empty)}</p>}
+            {items.length > HIGHLIGHTS && <button type="button" className={s.more} onClick={() => choose(more)}>
+                {t("board_show_all")} ({items.length})
+            </button>}
+        </section>;
+    }
+
+    const heading = <header className={s.heading}>
+        {basePath === "/admin" ? <h2>{t("predictions")}</h2> : <h1>{t("predictions")}</h1>}
+        <div className={s.calendar}>
+            <button type="button" aria-label={t("previous_dates")} disabled={index <= 0} onClick={() => goTo(dates[index - 1])}><ChevronLeftIcon /></button>
+            <label><CalendarDaysIcon aria-hidden="true" />
+                <select aria-label={t("matchday_date")} value={date} onChange={event => goTo(event.target.value)}>
+                    {dates.map(day => <option key={day} value={day}>{dayFormat.format(new Date(`${day}T12:00:00Z`))}</option>)}
+                </select>
+            </label>
+            <button type="button" aria-label={t("next_dates")} disabled={index >= dates.length - 1} onClick={() => goTo(dates[index + 1])}><ChevronRightIcon /></button>
+        </div>
+        {matches.length > 0 && <button type="button" className={s.help} onClick={() => help.current?.showModal()}><InformationCircleIcon aria-hidden="true" />{t("board_help")}</button>}
+    </header>;
+
+    if (!matches.length) return <>{heading}<p className={s.empty}>{t("no_data")}</p></>;
+
+    return <>
+        {heading}
+
+        <button type="button" className={s.controlsToggle} aria-expanded={controlsOpen} aria-controls="prediction-controls" onClick={() => setControlsOpen(!controlsOpen)}>
+            <AdjustmentsHorizontalIcon aria-hidden="true" />{t("board_controls")}{activeControls > 0 && ` (${activeControls})`}
+        </button>
+        <div id="prediction-controls" className={s.controls} data-open={controlsOpen || undefined}>
+            <div className={s.tabs} role="group" aria-label={t("filter_label")}>{FILTERS.map(([key, label]) =>
+                <button key={key} type="button" aria-pressed={filter === key} onClick={() => choose(key)}>
+                    {key === "favorites" && <StarIcon aria-hidden="true" />}{t(label)}
+                    <small>{leagueRows.filter(row => matchesFilter(row, key, isFavorite)).length}</small>
+                </button>)}
             </div>
-
-            <div className="scrollbar-app mb-4 hidden max-w-full items-center gap-2 overflow-x-auto pb-2 sm:flex">
-                <button
-                    onClick={() => setSelectedLeague("all")}
-                    className={`px-3 py-1.5 rounded-lg text-sm whitespace-nowrap transition-colors ${
-                        selectedLeague === "all" ? "bg-emerald-600 text-white" : "bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white"
-                    }`}
-                >
-                    {t("all_leagues")} ({matches.length})
-                </button>
-                {leagues.map((l) => (
-                    <button
-                        key={l.dataPath}
-                        onClick={() => setSelectedLeague(l.dataPath)}
-                        className={`px-3 py-1.5 rounded-lg text-sm whitespace-nowrap transition-colors ${
-                            selectedLeague === l.dataPath ? "bg-emerald-600 text-white" : "bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white"
-                        }`}
-                    >
-                        {l.name} ({l.count})
-                    </button>
-                ))}
-            </div>
-
-            <div className="mb-4 rounded-2xl border border-gray-200 bg-white p-3 shadow-sm shadow-slate-900/5 dark:border-white/10 dark:bg-gray-900/50 dark:shadow-black/10 sm:p-4">
-                <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_260px]">
-                    <div className="min-w-0">
-                        <div className="mb-2 text-xs font-bold uppercase tracking-[0.18em] text-gray-500 dark:text-gray-400">
-                            {t("filter_label")}
-                        </div>
-                        <div className="scrollbar-app flex max-w-full gap-2 overflow-x-auto pb-1">
-                            {viewFilterOptions.map((option) => {
-                                const selected = viewFilter === option.key;
-                                return (
-                                    <button
-                                        key={option.key}
-                                        type="button"
-                                        onClick={() => {
-                                            setViewFilter(option.key);
-                                            setExpandedMatch(null);
-                                        }}
-                                        className={`shrink-0 rounded-xl border px-3 py-2 text-sm font-bold transition-colors ${
-                                            selected
-                                                ? "border-emerald-500 bg-emerald-600 text-white"
-                                                : "border-gray-200 bg-gray-50 text-gray-600 hover:border-emerald-400 hover:text-gray-900 dark:border-gray-800 dark:bg-black/20 dark:text-gray-300 dark:hover:text-white"
-                                        }`}
-                                    >
-                                        {option.label}
-                                        <span className={`ml-2 text-xs ${selected ? "text-white/80" : "text-gray-400 dark:text-gray-500"}`}>
-                                            {option.count}
-                                        </span>
-                                    </button>
-                                );
-                            })}
-                        </div>
-                    </div>
-
-                    <div className="min-w-0">
-                        <label className="mb-2 block text-xs font-bold uppercase tracking-[0.18em] text-gray-500 dark:text-gray-400" htmlFor="prediction-sort">
-                            {t("sort_label")}
-                        </label>
-                        <select
-                            id="prediction-sort"
-                            value={sortBy}
-                            onChange={(event) => {
-                                setSortBy(event.target.value as MatchSort);
-                                setExpandedMatch(null);
-                            }}
-                            className="w-full rounded-xl border border-gray-200 bg-gray-50 px-3 py-2.5 text-sm font-bold text-gray-900 outline-none transition-colors focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 dark:border-gray-800 dark:bg-black/20 dark:text-white"
-                        >
-                            {sortOptions.map((option) => (
-                                <option key={option.key} value={option.key}>
-                                    {option.label}
-                                </option>
-                            ))}
-                        </select>
-                    </div>
-                </div>
-
-                <div className="mt-3 flex items-center justify-between gap-3 border-t border-gray-200 pt-3 text-xs text-gray-500 dark:border-gray-800 dark:text-gray-400">
-                    <span>{t("filtered_matches")}: <strong className="text-gray-900 dark:text-white">{filtered.length}</strong></span>
-                    {(viewFilter !== "all" || sortBy !== "default") && (
-                        <button
-                            type="button"
-                            onClick={() => {
-                                setViewFilter("all");
-                                setSortBy("default");
-                                setExpandedMatch(null);
-                            }}
-                            className="font-bold text-emerald-500 hover:text-emerald-400"
-                        >
-                            {t("reset_filters")}
-                        </button>
-                    )}
-                </div>
-            </div>
-
-            <div className="min-w-0 space-y-3">
-                {filtered.length === 0 && (
-                    <div className="rounded-2xl border border-dashed border-gray-200 bg-white p-6 text-center text-sm text-gray-500 dark:border-gray-800 dark:bg-gray-900/50 dark:text-gray-400">
-                        {t("no_matches_after_filters")}
-                    </div>
-                )}
-
-                {filtered.map((match) => {
-                    const consensus = match.predictions.consensus as ConsensusPrediction | undefined;
-                    const isExpanded = expandedMatch === match.id;
-                    const models = Object.entries(match.predictions).filter(([key]) => key !== "consensus") as [string, ModelPrediction][];
-                    const resultState = resolvePredictionMatchResult(match);
-                    const isFinished = resultState.isFinished;
-                    const score = resultState.regularScore;
-                    const penaltyScore = resultState.penaltyScore;
-                    const settlement = settleConsensusResult(match);
-                    const savedPicks = settleSavedResultPicks(match);
-                    const correct = settlement.status === "unavailable" ? null : settlement.status === "correct";
-                    const { consensus: shownConsensus, drawWatch } = consensusRowDisplay(match, isFinished);
-                    const unconfirmed = isFinished && settlement.source !== "prematch_record" && Boolean(consensus?.prediction);
-
-                    return (
-                        <div
-                            key={match.id}
-                            ref={(element) => {
-                                matchRefs.current[match.id] = element;
-                            }}
-                            className="min-w-0 scroll-mt-36 overflow-hidden rounded-xl bg-white dark:bg-gray-900/50 sm:scroll-mt-6"
-                        >
-                            <button
-                                onClick={() => toggleExpandedMatch(match.id, isExpanded)}
-                                aria-expanded={isExpanded}
-                                aria-controls={`prediction-details-${match.id}`}
-                                className="flex w-full flex-col gap-3 p-3 text-left transition-colors hover:bg-gray-100 dark:hover:bg-gray-800/50 sm:flex-row sm:items-center sm:gap-5 sm:p-4"
-                            >
-                                <div className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 sm:w-[420px] lg:w-[520px] lg:gap-4 2xl:w-[700px]">
-                                    <div className="flex min-w-0 items-center gap-2">
-                                        {teamIds[match.home_team] && (
-                                            <TeamLogo
-                                                teamId={teamIds[match.home_team]}
-                                                alt={match.home_team}
-                                                size={24}
-                                                className="h-6 w-6 shrink-0 object-contain"
-                                            />
-                                        )}
-                                        <span className="min-w-0 truncate text-sm text-gray-900 dark:text-white">{match.home_team}</span>
-                                    </div>
-                                    {isFinished && score ? (
-                                            <span className="flex flex-col items-center rounded-lg bg-gray-100 px-2 py-1 text-sm font-bold text-gray-900 dark:bg-black/30 dark:text-white">
-                                            <span>{score.home} - {score.away}</span>
-                                            {penaltyScore && (
-                                                <span className="text-[9px] font-bold uppercase tracking-[0.08em] text-gray-500 dark:text-gray-400">
-                                                    {t("penalties")} {penaltyScore.home} - {penaltyScore.away}
-                                                </span>
-                                            )}
-                                        </span>
-                                    ) : (
-                                        <span className="px-1 text-sm text-gray-400 dark:text-gray-500">vs</span>
-                                    )}
-                                    <div className="flex min-w-0 items-center justify-end gap-2">
-                                        <span className="min-w-0 truncate text-right text-sm text-gray-900 dark:text-white">{match.away_team}</span>
-                                        {teamIds[match.away_team] && (
-                                            <TeamLogo
-                                                teamId={teamIds[match.away_team]}
-                                                alt={match.away_team}
-                                                size={24}
-                                                className="h-6 w-6 shrink-0 object-contain"
-                                            />
-                                        )}
-                                    </div>
-                                </div>
-
-                                <div className="flex w-full min-w-0 flex-wrap items-center gap-2 sm:flex-1 sm:gap-4 xl:justify-end">
-                                    <ConsensusSummary consensus={shownConsensus} drawWatch={drawWatch} t={t} />
-                                    {unconfirmed && (
-                                        <span className="rounded border border-gray-300 px-1.5 py-0.5 text-[11px] font-semibold text-gray-500 dark:border-gray-700 dark:text-gray-400 sm:text-xs">
-                                            {t("unconfirmed_forecast")}
-                                        </span>
-                                    )}
-                                </div>
-
-                                {isFinished && correct !== null && (
-                                    <span
-                                        className={`text-xs font-bold ${correct ? "text-emerald-400" : "text-red-400"}`}
-                                        aria-label={correct ? t("correct") : t("incorrect")}
-                                        role="img"
-                                    >
-                                        <span aria-hidden="true">{correct ? "\u2713" : "\u2717"}</span>
-                                    </span>
-                                )}
-
-                                <span className="self-end text-sm text-gray-400 dark:text-gray-500 sm:self-auto" aria-hidden="true">{isExpanded ? "\u25B2" : "\u25BC"}</span>
-                            </button>
-
-                            {isExpanded && (
-                                <div id={`prediction-details-${match.id}`} className="border-t border-gray-200 px-3 pb-4 pt-3 dark:border-white/10 sm:px-4">
-                                    <div className="space-y-3 md:hidden">
-                                        {models.map(([name, pred]) => (
-                                            <div key={name} className="rounded-xl border border-gray-200 bg-gray-50/80 p-3 dark:border-white/10 dark:bg-gray-800/50">
-                                                <div className="mb-3 flex min-w-0 items-center justify-between gap-3">
-                                                    <span className="min-w-0 truncate text-sm font-black text-gray-900 dark:text-white">{name}</span>
-                                                    <span className={`shrink-0 rounded px-2 py-1 text-xs font-bold ${
-                                                        pred.prediction === "HOME" ? "bg-emerald-600/30 text-emerald-400" :
-                                                        pred.prediction === "AWAY" ? "bg-blue-600/30 text-blue-400" :
-                                                        "bg-yellow-600/30 text-yellow-400"
-                                                    }`}>
-                                                        {outcomeLabel(pred.prediction)}
-                                                    </span>
-                                                </div>
-                                                <div className="grid grid-cols-2 gap-2 text-center min-[390px]:grid-cols-4">
-                                                    <div className="min-w-0 rounded-lg bg-white/70 px-1.5 py-2 dark:bg-gray-900/40">
-                                                        <div className="break-words text-[9px] font-bold uppercase leading-tight tracking-[0.08em] text-gray-500 dark:text-gray-400 min-[390px]:tracking-[0.1em]">{t("home_pct")}</div>
-                                                        <div className="mt-1 text-sm font-bold text-gray-900 dark:text-white">{pred.probabilities.HOME?.toFixed(1)}%</div>
-                                                    </div>
-                                                    <div className="min-w-0 rounded-lg bg-white/70 px-1.5 py-2 dark:bg-gray-900/40">
-                                                        <div className="break-words text-[9px] font-bold uppercase leading-tight tracking-[0.08em] text-gray-500 dark:text-gray-400 min-[390px]:tracking-[0.1em]">{t("draw_pct")}</div>
-                                                        <div className="mt-1 text-sm font-bold text-gray-900 dark:text-white">{pred.probabilities.DRAW?.toFixed(1)}%</div>
-                                                    </div>
-                                                    <div className="min-w-0 rounded-lg bg-white/70 px-1.5 py-2 dark:bg-gray-900/40">
-                                                        <div className="break-words text-[9px] font-bold uppercase leading-tight tracking-[0.08em] text-gray-500 dark:text-gray-400 min-[390px]:tracking-[0.1em]">{t("away_pct")}</div>
-                                                        <div className="mt-1 text-sm font-bold text-gray-900 dark:text-white">{pred.probabilities.AWAY?.toFixed(1)}%</div>
-                                                    </div>
-                                                    <div className="min-w-0 rounded-lg bg-white/70 px-1.5 py-2 dark:bg-gray-900/40">
-                                                        <div className="break-words text-[9px] font-bold uppercase leading-tight tracking-[0.08em] text-gray-500 dark:text-gray-400 min-[390px]:tracking-[0.1em]">{t("confidence")}</div>
-                                                        <div className={`mt-1 text-sm font-bold ${(pred.confidence ?? 0) >= 60 ? "text-emerald-400" : (pred.confidence ?? 0) >= 45 ? "text-yellow-400" : "text-gray-500 dark:text-gray-400"}`}>
-                                                            {pred.confidence !== null ? `${pred.confidence.toFixed(1)}%` : "-"}
-                                                        </div>
-                                                    </div>
-                                                </div>
-                                                {isFinished && (
-                                                    <div className="mt-3 text-right">
-                                                        <SavedPickResult saved={savedPicks[name]} prediction={pred.prediction} t={t} />
-                                                    </div>
-                                                )}
-                                            </div>
-                                        ))}
-                                    </div>
-
-                                    <div className="scrollbar-app hidden max-w-full overflow-x-auto md:block">
-                                    <table className="w-full min-w-[720px] text-sm">
-                                        <thead>
-                                            <tr className="text-gray-400 dark:text-gray-500 border-b border-gray-200 dark:border-gray-800">
-                                                <th className="text-left py-2 px-2">{t("model")}</th>
-                                                <th className="text-center py-2 px-2">{t("prediction")}</th>
-                                                <th className="text-center py-2 px-2">{t("home_pct")}</th>
-                                                <th className="text-center py-2 px-2">{t("draw_pct")}</th>
-                                                <th className="text-center py-2 px-2">{t("away_pct")}</th>
-                                                <th className="text-center py-2 px-2">{t("confidence")}</th>
-                                                {isFinished && <th className="text-center py-2 px-2">{t("result")}</th>}
-                                            </tr>
-                                        </thead>
-                                        <tbody>
-                                            {models.map(([name, pred]) => (
-                                                <tr key={name} className="border-b border-gray-200 dark:border-gray-800/50">
-                                                    <td className="py-2 px-2 text-gray-900 dark:text-white">{name}</td>
-                                                    <td className="text-center py-2 px-2">
-                                                        <span className={`px-1.5 py-0.5 rounded text-xs font-bold ${
-                                                            pred.prediction === "HOME" ? "bg-emerald-600/30 text-emerald-400" :
-                                                            pred.prediction === "AWAY" ? "bg-blue-600/30 text-blue-400" :
-                                                            "bg-yellow-600/30 text-yellow-400"
-                                                        }`}>
-                                                            {pred.prediction}
-                                                        </span>
-                                                    </td>
-                                                    <td className="text-center py-2 px-2 text-gray-700 dark:text-gray-300">{pred.probabilities.HOME?.toFixed(1)}%</td>
-                                                    <td className="text-center py-2 px-2 text-gray-700 dark:text-gray-300">{pred.probabilities.DRAW?.toFixed(1)}%</td>
-                                                    <td className="text-center py-2 px-2 text-gray-700 dark:text-gray-300">{pred.probabilities.AWAY?.toFixed(1)}%</td>
-                                                    <td className="text-center py-2 px-2">
-                                                        <span className={`font-semibold ${(pred.confidence ?? 0) >= 60 ? "text-emerald-400" : (pred.confidence ?? 0) >= 45 ? "text-yellow-400" : "text-gray-500 dark:text-gray-400"}`}>
-                                                            {pred.confidence !== null ? `${pred.confidence.toFixed(1)}%` : "-"}
-                                                        </span>
-                                                    </td>
-                                                    {isFinished && (
-                                                        <td className="text-center py-2 px-2">
-                                                            <SavedPickResult saved={savedPicks[name]} prediction={pred.prediction} t={t} />
-                                                        </td>
-                                                    )}
-                                                </tr>
-                                            ))}
-                                        </tbody>
-                                    </table>
-                                    </div>
-                                </div>
-                            )}
-                        </div>
-                    );
-                })}
+            <div className={s.selects}>
+                <select aria-label={t("matchday_leagues")} value={activeLeague} onChange={event => { setLeague(event.target.value); setExpanded(null); }}>
+                    <option value="all">{t("all_leagues")} ({rows.length})</option>
+                    {leagues.map(item => <option key={item.dataPath} value={item.dataPath}>{item.name} ({item.count})</option>)}
+                </select>
+                <select aria-label={t("sort_label")} value={sort} onChange={event => { setSort(event.target.value as BoardSort); setExpanded(null); }}>
+                    {SORTS.map(([key, label]) => <option key={key} value={key}>{t(label)}</option>)}
+                </select>
+                {activeControls > 0 && <button type="button" className={s.reset} onClick={reset}>{t("reset_filters")}</button>}
             </div>
         </div>
-    );
+
+        {filter === "all" && <div className={s.questions}>
+            {highlights("strong", "board_strong_title", strong, "board_strong_empty", "highConfidence")}
+            {highlights("contested", "board_contested_title", contested, "board_contested_empty", "contested")}
+            <section className={s.panel} aria-labelledby="board-trust">
+                <header><h2 id="board-trust">{t("board_trust_title")}</h2></header>
+                {children}
+            </section>
+        </div>}
+
+        <section className={s.panel} aria-labelledby="board-list">
+            <header>
+                <h2 id="board-list">{t(FILTERS.find(([key]) => key === filter)![1])}</h2>
+                <span className={s.count}>{list.length}</span>
+                {list.length > 0 && <span className={s.columns} aria-hidden="true"><span>1</span><span>X</span><span>2</span></span>}
+            </header>
+            {list.length === 0 && <p className={s.empty}>{t(filter === "favorites" ? "board_favorites_empty" : "no_matches_after_filters")}</p>}
+            <ul>{(shortened ? list.slice(0, FIRST_ROWS) : list).map(row => {
+                const key = `list-${row.match.id}`;
+                const { regularScore, penaltyScore } = row.result;
+                return <li key={key}>
+                    <button className={s.row} {...toggleProps(key)}>
+                        <span className={s.time}>{kickoffTime(row.match)}{status(row) && <small>{status(row)}</small>}</span>
+                        <span className={s.teams}>{team(row.match.home_team, regularScore?.home ?? null)}{team(row.match.away_team, regularScore?.away ?? null)}</span>
+                        <span className={s.meta}>
+                            <span>{leagueName(row)}</span>
+                            {row.agreement && <span className={s.agreementNote}>{row.agreement.count}/{row.agreement.total} {t("board_models")}</span>}
+                            {penaltyScore && <span>{t("penalties")} {penaltyScore.home}:{penaltyScore.away}</span>}
+                            <RowTags row={row} t={t} />
+                        </span>
+                        <PickCells row={row} t={t} />
+                        <span className={s.agreement}>{row.agreement && <>
+                            <span className={s.hidden}>{t("agreement")}: </span><b>{row.agreement.count}/{row.agreement.total}</b>
+                            <span className={s.ticks} aria-hidden="true">{Array.from({ length: row.agreement.total }, (_, i) =>
+                                <i key={i} data-on={i < row.agreement!.count || undefined} />)}</span>
+                        </>}</span>
+                        <ChevronRightIcon className={s.chevron} aria-hidden="true" />
+                    </button>
+                    {details(key, row)}
+                </li>;
+            })}</ul>
+            {shortened && <button type="button" className={s.more} onClick={() => setShowAll(true)}>{t("board_show_all")} ({list.length})</button>}
+        </section>
+
+        <dialog ref={help} className={s.dialog} aria-labelledby="board-help" onClick={event => { if (event.target === help.current) help.current.close(); }}>
+            <div>
+                <header><h2 id="board-help">{t("board_help")}</h2>
+                    <button type="button" aria-label={t("board_close")} onClick={() => help.current?.close()}><XMarkIcon /></button></header>
+                {["board_help_outcomes", "board_help_agreement", "board_help_strong", "board_help_contested", "board_help_draw", "board_help_limits"]
+                    .map(key => <p key={key}>{t(key)}</p>)}
+            </div>
+        </dialog>
+    </>;
 }

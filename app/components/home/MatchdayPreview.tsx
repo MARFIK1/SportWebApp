@@ -8,6 +8,7 @@ import TeamLogo from "@/app/components/common/TeamLogo";
 import { useLanguage } from "@/app/components/common/LanguageProvider";
 import { getTeamFavoriteKey, toggleFavoriteValue } from "@/app/util/favorites/favorites";
 import { useStoredFavorites } from "@/app/util/favorites/useStoredFavorites";
+import { kickoffTime } from "@/app/util/predictions/kickoff";
 import { resolvePredictionMatchResult } from "@/app/util/predictions/matchResult";
 import type { PredictionMatch } from "@/types/predictions";
 import MatchdayForecast from "./MatchdayForecast";
@@ -29,15 +30,8 @@ function Star({ active, label, toggle }: { active: boolean; label: string; toggl
     </button>;
 }
 
-function kickoff(match: PredictionMatch) {
-    if (match.start_timestamp) return new Intl.DateTimeFormat("en-GB", {
-        hour: "2-digit", minute: "2-digit", timeZone: "Europe/Warsaw",
-    }).format(new Date(match.start_timestamp * 1000));
-    return match.start_time?.match(/(?:^|T)(\d{1,2}:\d{2})/)?.[1] ?? "–";
-}
-
 const byKickoff = (a: PredictionMatch, b: PredictionMatch) =>
-    kickoff(a).localeCompare(kickoff(b)) || a.home_team.localeCompare(b.home_team);
+    kickoffTime(a).localeCompare(kickoffTime(b)) || a.home_team.localeCompare(b.home_team);
 
 export default function MatchdayPreview({ view, favoritesOnly, date, dates, hasReport, sections, teamIds, eventIds }: Props) {
     const { locale, t } = useLanguage();
@@ -114,7 +108,7 @@ export default function MatchdayPreview({ view, favoritesOnly, date, dates, hasR
         const selected = match === peeked;
         return <article key={match.id} id={id ? `match-${id}` : undefined} className={s.row} data-status={status ?? "upcoming"} data-peek={selected || undefined}>
             <div className={s.time}>
-                <span>{kickoff(match)}</span>
+                <span>{kickoffTime(match)}</span>
                 {statusLabel && <small>{statusLabel}</small>}
             </div>
             <div className={s.teams}>
@@ -221,7 +215,7 @@ export default function MatchdayPreview({ view, favoritesOnly, date, dates, hasR
                 })}
             </div>
             {peeked && <aside ref={peekRef} id="match-peek" className={s.peek} aria-labelledby="match-peek-title" aria-live="polite">
-                <MatchPeek key={peeked.id} match={peeked} kickoff={kickoff(peeked)} statusLabel={rowStatus(peeked).label}
+                <MatchPeek key={peeked.id} match={peeked} kickoff={kickoffTime(peeked)} statusLabel={rowStatus(peeked).label}
                     href={matchId(peeked) ? matchHref(matchId(peeked)) : null} locale={locale === "pl" ? "pl-PL" : "en-GB"} t={t} />
             </aside>}
         </div>

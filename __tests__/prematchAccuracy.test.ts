@@ -20,12 +20,12 @@ import type { PredictionMatch, PredictionReport } from "@/types/predictions";
 import type { SofascoreMatch } from "@/types/sofascore";
 import rawPrematchAccuracy from "../scripts/lib/prematch-accuracy.cjs";
 
-jest.mock("@/app/util/i18n/getLocale", () => ({ getServerT: async () => (key: string) => key }));
+jest.mock("@/app/util/i18n/getLocale", () => ({ getServerLocale: async () => "en" }));
+jest.mock("@/app/util/i18n/translations", () => ({ getTranslations: () => (key: string) => key }));
+jest.mock("@/app/predictions/Predictions.module.css", () => ({}));
 jest.mock("@/app/util/data/dataService", () => ({ buildMatchLookupMaps: () => ({ teamIds: {} }) }));
-jest.mock("@/app/components/home/DatePicker", () => () => null);
-jest.mock("@/app/predictions/PredictionsClient", () => () => null);
+jest.mock("@/app/predictions/PredictionsClient", () => ({ children }: { children: unknown }) => children);
 jest.mock("@/app/predictions/ModelComparisonCharts", () => () => null);
-jest.mock("@/app/predictions/DailyHighlights", () => () => null);
 
 interface SharedCase {
     name: string;
@@ -246,8 +246,8 @@ describe("accuracy of forecasts saved before kickoff", () => {
         const empty = await page(LATE_DAY);
         expect(empty).toContain("no_settled_forecasts");
         expect(empty).toContain(`accuracy_left_out: ${lateCases.length}`);
-        expect(empty).toContain("best_model_day||no_model_records");
-        expect(empty.split("(all_time)")[0]).not.toMatch(/(^|[^\d.])0%/);
+        expect(empty).toMatch(/model_performance \(day\)\|+no_model_records/);
+        expect(empty.split("(all_time)")[0]).not.toMatch(/(^|[^\d.])0(\.0)?%/);
         const settled = await page(shared.date);
         expect(settled).toContain(`${expected.correct}/${expected.total}`);
         expect(settled).toContain(`${expectedModels.XGBoost.correct}/${expectedModels.XGBoost.total}`);
