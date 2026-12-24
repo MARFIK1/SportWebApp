@@ -8,9 +8,11 @@ import {
     aggregateAccuracy,
     computeAccuracyOverTime,
     computeConsensusAccuracy,
+    computeConsensusConfidenceBuckets,
     computeResultTypeAccuracy,
     getModelAccuracySummary,
     loadAccuracyHistory,
+    loadConsensusConfidenceBuckets,
     loadPredictionReport,
     summarizeAccuracySkips,
 } from "@/app/util/data/predictionService";
@@ -22,7 +24,6 @@ import rawPrematchAccuracy from "../scripts/lib/prematch-accuracy.cjs";
 
 jest.mock("@/app/util/i18n/getLocale", () => ({ getServerLocale: async () => "en" }));
 jest.mock("@/app/util/i18n/translations", () => ({ getTranslations: () => (key: string) => key }));
-jest.mock("@/app/predictions/Predictions.module.css", () => ({}));
 jest.mock("@/app/util/data/dataService", () => ({ buildMatchLookupMaps: () => ({ teamIds: {} }) }));
 jest.mock("@/app/predictions/PredictionsClient", () => ({ children }: { children: unknown }) => children);
 jest.mock("@/app/predictions/ModelComparisonCharts", () => () => null);
@@ -252,6 +253,14 @@ describe("accuracy of forecasts saved before kickoff", () => {
         expect(settled).toContain(`${expected.correct}/${expected.total}`);
         expect(settled).toContain(`${expectedModels.XGBoost.correct}/${expectedModels.XGBoost.total}`);
         expect(settled).not.toContain("no_model_records");
+    });
+
+    it("reads the same confidence groups from the days with evaluated picks as from all days", () => {
+        readSnapshot();
+        const all = computeConsensusConfidenceBuckets();
+        expect(all.some(({ total }) => total > 0)).toBe(true);
+        expect(loadConsensusConfidenceBuckets()).toEqual(all);
+        expect(loadConsensusConfidenceBuckets()).toBe(loadConsensusConfidenceBuckets());
     });
 
     it("ignores an accuracy history written before this rule", () => {

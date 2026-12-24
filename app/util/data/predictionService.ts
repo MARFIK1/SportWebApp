@@ -1404,6 +1404,19 @@ const CONSENSUS_CONFIDENCE_BUCKETS: Array<{ label: string; min: number; max: num
     { label: "60+", min: 60, max: null },
 ];
 
+let confidenceBucketsMemo: { key: string; rows: ConsensusConfidenceBucketRow[] } | null = null;
+
+/** The same rows as computeConsensusConfidenceBuckets(), but only days with evaluated picks are read, and only once per publication. */
+export function loadConsensusConfidenceBuckets(): ConsensusConfidenceBucketRow[] {
+    const settledDays = loadAccuracyHistory()?.dates.filter((row) => (row.models.consensus?.total ?? 0) > 0);
+    if (!settledDays) return computeConsensusConfidenceBuckets();
+    const key = JSON.stringify(settledDays.map((row) => [row.date, row.models.consensus]));
+    if (confidenceBucketsMemo?.key !== key) {
+        confidenceBucketsMemo = { key, rows: computeConsensusConfidenceBuckets(settledDays.map((row) => row.date)) };
+    }
+    return confidenceBucketsMemo.rows;
+}
+
 export function computeConsensusConfidenceBuckets(dates?: string[]): ConsensusConfidenceBucketRow[] {
     const reportDates = dates ?? listAllReportDates();
     const stats = CONSENSUS_CONFIDENCE_BUCKETS.map((bucket) => ({

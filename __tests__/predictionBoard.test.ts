@@ -9,7 +9,6 @@ import TrustPanel from "@/app/predictions/TrustPanel";
 import { getTranslations } from "@/app/util/i18n/translations";
 import type { MatchResult, PredictionMatch } from "@/types/predictions";
 
-jest.mock("@/app/predictions/Predictions.module.css", () => ({}));
 jest.mock("next/navigation", () => ({ useRouter: () => ({ push: () => undefined }) }));
 
 const t = getTranslations("pl");

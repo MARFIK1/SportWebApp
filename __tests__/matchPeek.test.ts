@@ -3,7 +3,6 @@ import MatchPeek from "@/app/components/home/MatchPeek";
 import { getTranslations } from "@/app/util/i18n/translations";
 import type { PredictionMatch, PrematchForecast } from "@/types/predictions";
 
-jest.mock("@/app/components/home/MatchdayPreview.module.css", () => ({}));
 
 const t = getTranslations("pl");
 const record = (markets: Partial<PrematchForecast["markets"]>): PrematchForecast => ({

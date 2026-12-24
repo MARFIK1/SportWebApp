@@ -31,7 +31,8 @@ export interface BoardRow {
 export type BoardFilter = "all" | "highConfidence" | "contested" | "drawWatch" | "favorites" | "finished" | "upcoming";
 export type BoardSort = "kickoff" | "confidence" | "agreement" | "drawProbability";
 
-function sameForecast(a: ConsensusPrediction, b: ConsensusPrediction | null | undefined): boolean {
+/** The same pick with the same chances, apart from rounding. */
+export function sameForecast(a: ConsensusPrediction, b: ConsensusPrediction | null | undefined): boolean {
     if (a.prediction !== b?.prediction) return false;
     const [scaleA, scaleB] = [getProbabilityScale(a.avg_probabilities), getProbabilityScale(b?.avg_probabilities)];
     return OUTCOMES.every((outcome) => {

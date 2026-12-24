@@ -1,4 +1,4 @@
-import { formationRows, lineupPlayerLabel, parseFormation } from "@/app/match/[id]/lineupLayout";
+import { formationRows, lineupSurname, parseFormation } from "@/app/match/[id]/lineupLayout";
 import type { MatchLineupPlayer } from "@/types/matchLineups";
 
 function player(name: string, position: string, id: number): MatchLineupPlayer {
@@ -45,8 +45,10 @@ describe("lineup layout", () => {
         ]);
     });
 
-    it("shortens long display names without losing the surname", () => {
-        expect(lineupPlayerLabel({ name: "Aleksander Verylongsurname" })).toBe("A. Verylongsurn...");
-        expect(lineupPlayerLabel({ name: "Jan Kowalski", short_name: "J. Kowalski" })).toBe("J. Kowalski");
+    it("shows the surname, also for players with one name", () => {
+        const surname = (name: string, short_name?: string) => lineupSurname({ name, short_name });
+        expect(surname("Ilario Monterisi", "I. Monterisi")).toBe("Monterisi");
+        expect(surname("Virgil van Dijk")).toBe("van Dijk");
+        expect(surname("Raphinha")).toBe("Raphinha");
     });
 });

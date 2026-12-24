@@ -21,6 +21,8 @@ interface MatchPredictionVariantContextValue {
     availableVariants: PredictionVariantKey[];
     activeVariant: PredictionVariantKey;
     canSwitchVariants: boolean;
+    /** The forecast shown uses bookmaker odds, also in old reports without separate versions. */
+    withOdds: boolean;
     setActiveVariant: (variant: PredictionVariantKey) => void;
     bundle: ActivePredictionBundle;
     match: PredictionMatch;
@@ -106,6 +108,8 @@ export default function MatchPredictionVariantProvider({
                 availableVariants,
                 activeVariant,
                 canSwitchVariants: availableVariants.length > 1,
+                withOdds: activeVariant === "with_odds" ||
+                    (!availableVariants.length && match.default_prediction_variant === "with_odds"),
                 setActiveVariant,
                 bundle,
                 match,

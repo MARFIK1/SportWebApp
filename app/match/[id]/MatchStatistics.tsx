@@ -1,23 +1,13 @@
-"use client";
-import { useState } from "react";
-import { useLanguage } from "@/app/components/common/LanguageProvider";
+import CompareRows, { type CompareRow } from "./CompareRows";
+import s from "./Match.module.css";
 
-interface StatItem {
+export interface StatItem {
     type: string;
-    homeValue: number;
-    awayValue: number;
+    homeValue: number | null;
+    awayValue: number | null;
 }
 
-const PRIMARY_STATS = [
-    "Ball Possession",
-    "Total Shots",
-    "Shots on Goal",
-    "Corner Kicks",
-    "Fouls",
-    "Expected Goals (xG)",
-];
-
-const STAT_LABEL_KEYS: Record<string, string> = {
+const LABELS: Record<string, string> = {
     "Ball Possession": "ball_possession",
     "Expected Goals (xG)": "expected_goals",
     "Total Shots": "total_shots",
@@ -32,62 +22,60 @@ const STAT_LABEL_KEYS: Record<string, string> = {
     "Accurate Passes": "accurate_passes",
     Tackles: "tackles",
 };
+const MAIN = ["Expected Goals (xG)", "Total Shots", "Shots on Goal", "Ball Possession", "Corner Kicks", "Fouls", "Yellow Cards"];
+const LOWER_IS_BETTER = new Set(["Fouls", "Yellow Cards"]);
+const NEUTRAL = new Set(["Ball Possession", "Total Passes"]);
+const CLOSE_XG = 0.05;
 
-export default function MatchStatistics({ stats }: { stats: StatItem[] }) {
-    const { t } = useLanguage();
-    const [showAll, setShowAll] = useState(false);
+/** Shares counted from two statistics; without either of them the team has no value. */
+function shareRows(stats: StatItem[], score: { home: number; away: number }, t: (key: string) => string, percent: (value: number) => string, decimal: (value: number) => string): CompareRow[] {
+    const find = (type: string) => stats.find(stat => stat.type === type);
+    const shots = find("Total Shots");
+    const share = (part: number | null | undefined, whole: number | null | undefined) => part == null || !whole ? null : part / whole;
+    const row = (key: string, part: { homeValue: number | null; awayValue: number | null } | undefined, whole: StatItem | undefined, format: (value: number) => string) => ({
+        key, label: t(key), home: share(part?.homeValue, whole?.homeValue), away: share(part?.awayValue, whole?.awayValue), format,
+    });
+    return [
+        row("shot_accuracy", find("Shots on Goal"), shots, percent),
+        row("goal_conversion", { homeValue: score.home, awayValue: score.away }, shots, percent),
+        row("xg_per_shot", find("Expected Goals (xG)"), shots, decimal),
+        row("pass_accuracy", find("Accurate Passes"), find("Total Passes"), percent),
+    ].filter(({ home, away }) => home !== null || away !== null)
+        .map(item => ({ ...item, scale: item.key === "xg_per_shot" ? Math.max(item.home ?? 0, item.away ?? 0) : 1 }));
+}
 
-    const primary = stats.filter((s) => PRIMARY_STATS.includes(s.type));
-    const secondary = stats.filter((s) => !PRIMARY_STATS.includes(s.type));
-    const visible = showAll ? [...primary, ...secondary] : primary;
+export default function MatchStatistics({ stats, score, homeTeam, awayTeam, locale, t }: {
+    stats: StatItem[];
+    score: { home: number; away: number };
+    homeTeam: string;
+    awayTeam: string;
+    locale: string;
+    t: (key: string) => string;
+}) {
+    const number = (digits: number) => (value: number) => value.toLocaleString(locale, { maximumFractionDigits: digits });
+    const percent = (value: number) => `${number(0)(value * 100)}%`;
+    const toRow = ({ type, homeValue, awayValue }: StatItem): CompareRow => ({
+        key: type, label: t(LABELS[type] ?? type), home: homeValue, away: awayValue,
+        scale: type === "Ball Possession" ? 100 : Math.max(homeValue ?? 0, awayValue ?? 0),
+        lowerIsBetter: LOWER_IS_BETTER.has(type), neutral: NEUTRAL.has(type),
+        format: type === "Ball Possession" ? value => `${number(0)(value)}%` : number(2),
+    });
+    const main = MAIN.flatMap(type => stats.filter(stat => stat.type === type)).map(toRow);
+    const rest = [...stats.filter(({ type }) => !MAIN.includes(type)).map(toRow), ...shareRows(stats, score, t, percent, number(2))];
 
-    return (
-        <div className="bg-white dark:bg-gray-900/50 rounded-2xl p-6 mb-6">
-            <h3 className="text-sm font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-4">{t("match_statistics")}</h3>
-            <div className="space-y-5">
-                {visible.map((stat) => {
-                    const total = stat.homeValue + stat.awayValue;
-                    const homePct = total > 0 ? (stat.homeValue / total) * 100 : 50;
-                    const isPossession = stat.type === "Ball Possession";
-                    const statLabel = t(STAT_LABEL_KEYS[stat.type] ?? stat.type);
-
-                    return (
-                        <div key={stat.type}>
-                            <div className="flex justify-between text-sm mb-2">
-                                <span className={`font-semibold ${stat.homeValue > stat.awayValue ? "text-gray-900 dark:text-white" : "text-gray-500 dark:text-gray-400"}`}>
-                                    {isPossession ? `${stat.homeValue}%` : stat.homeValue}
-                                </span>
-                                <span className="text-gray-400 dark:text-gray-500 text-xs uppercase tracking-wider">{statLabel}</span>
-                                <span className={`font-semibold ${stat.awayValue > stat.homeValue ? "text-gray-900 dark:text-white" : "text-gray-500 dark:text-gray-400"}`}>
-                                    {isPossession ? `${stat.awayValue}%` : stat.awayValue}
-                                </span>
-                            </div>
-                            <div className="flex gap-1 h-2">
-                                <div className="flex-1 flex justify-end rounded-l-full overflow-hidden bg-gray-200 dark:bg-gray-700">
-                                    <div
-                                        className={`h-full rounded-l-full ${stat.homeValue >= stat.awayValue ? "bg-emerald-500" : "bg-gray-600"}`}
-                                        style={{ width: `${homePct}%` }}
-                                    />
-                                </div>
-                                <div className="flex-1 flex rounded-r-full overflow-hidden bg-gray-200 dark:bg-gray-700">
-                                    <div
-                                        className={`h-full rounded-r-full ${stat.awayValue >= stat.homeValue ? "bg-emerald-500" : "bg-gray-600"}`}
-                                        style={{ width: `${100 - homePct}%` }}
-                                    />
-                                </div>
-                            </div>
-                        </div>
-                    );
-                })}
-            </div>
-            {secondary.length > 0 && (
-                <button
-                    onClick={() => setShowAll(!showAll)}
-                    className="w-full mt-4 text-sm text-emerald-400 hover:text-emerald-300 transition-colors"
-                >
-                    {showAll ? t("show_less") : `${t("show_all")} (${stats.length})`}
-                </button>
-            )}
-        </div>
-    );
+    const xg = stats.find(({ type }) => type === "Expected Goals (xG)");
+    const difference = xg?.homeValue != null && xg.awayValue != null ? xg.homeValue - xg.awayValue : null;
+    const better = difference === null || Math.abs(difference) <= CLOSE_XG ? null : difference > 0 ? homeTeam : awayTeam;
+    const winner = score.home === score.away ? null : score.home > score.away ? homeTeam : awayTeam;
+    return <section className={s.block}>
+        <h2>{t("match_statistics")}</h2>
+        {main.length > 0 && <CompareRows rows={main} homeTeam={homeTeam} awayTeam={awayTeam} />}
+        {difference !== null && <p className={s.note}>
+            {better === null ? t("match_xg_even") : t(winner === better ? "match_xg_won" : "match_xg_not_won").replace("{team}", better)}
+        </p>}
+        {rest.length > 0 && (main.length > 0 ? <details className={s.fold}>
+            <summary>{t("match_more_stats")}</summary>
+            <CompareRows rows={rest} homeTeam={homeTeam} awayTeam={awayTeam} />
+        </details> : <CompareRows rows={rest} homeTeam={homeTeam} awayTeam={awayTeam} />)}
+    </section>;
 }

@@ -1,137 +1,144 @@
-import { createElement, Fragment } from "react";
+import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { MarketPrediction, ModelPrediction, PredictionMatch, PredictionVariant, PrematchForecast } from "@/types/predictions";
-import type { SofascoreMatch } from "@/types/sofascore";
-import LeagueForm, { recentLeagueForm } from "@/app/match/[id]/LeagueForm";
-import MatchPredictions from "@/app/match/[id]/MatchPredictions";
-import OtherForecastMarkets from "@/app/match/[id]/OtherForecastMarkets";
-import MarketSettlement from "@/app/match/[id]/MarketSettlement";
-import MatchPredictionVariantProvider from "@/app/match/[id]/MatchPredictionVariantProvider";
-import PostMatchInsights from "@/app/match/[id]/PostMatchInsights";
-import MatchForecastSummary from "@/app/match/[id]/MatchForecastSummary";
+import { excerptRows } from "@/app/match/[id]/LeagueTableExcerpt";
+import { recentLeagueForm } from "@/app/match/[id]/leagueForm";
+import MatchGames, { resultForTeam, type MatchHistoryItem } from "@/app/match/[id]/MatchGames";
+import MatchHeader from "@/app/match/[id]/MatchHeader";
+import MatchLineups from "@/app/match/[id]/MatchLineups";
+import MatchStatistics from "@/app/match/[id]/MatchStatistics";
+import MatchTabs from "@/app/match/[id]/MatchTabs";
+import TeamsPanel, { averageRows } from "@/app/match/[id]/TeamsPanel";
+import type { StandingRow } from "@/app/util/data/dataService";
 import { getTranslations } from "@/app/util/i18n/translations";
+import type { MatchLineupSnapshot } from "@/types/matchLineups";
+import type { AnalysisMatch } from "@/types/predictions";
+import type { SofascoreMatch } from "@/types/sofascore";
 
 jest.mock("@/app/components/common/LanguageProvider", () => ({
-    useLanguage: () => ({ locale: "en", t: (key: string) => key }),
+    useLanguage: () => ({ locale: "pl", t: jest.requireActual("@/app/util/i18n/translations").getTranslations("pl") }),
 }));
+
+const t = getTranslations("pl");
+const text = (html: string) => html.replace(/<[^>]+>/g, "|").replace(/\|+/g, "|");
 
 function game(id: number, date: string, home = 1, away = 3, h = 2, a = 1): SofascoreMatch {
     return { event_id: id, date, home_team_id: home, away_team_id: away, home_score: h, away_score: a, status: "finished" } as SofascoreMatch;
 }
 const fixture = { ...game(99, "2026-11-28", 1, 2), home_team: "North", away_team: "South" };
-const renderForm = (history: SofascoreMatch[]) => renderToStaticMarkup(createElement(LeagueForm, { history, fixture, t: getTranslations("en") }));
+const standing = (position: number): StandingRow => ({ position, teamId: position, teamName: `T${position}`, points: 0, form: [],
+    played: 0, won: 0, drawn: 0, lost: 0, goalsFor: 0, goalsAgainst: 0, goalDifference: 0 });
 
 describe("league form before kickoff", () => {
-    it("uses at most five unique completed matches from each team's perspective", () => {
+    it("uses at most five unique completed matches from each team's perspective, the oldest first", () => {
         const history = [game(1, "2026-11-01", 1, 3, 10, 0), game(2, "2026-11-02"), game(3, "2026-11-03"),
             game(4, "2026-11-04"), game(5, "2026-11-05", 2, 1, 0, 0), game(6, "2026-11-06", 3, 1, 3, 1),
             game(6, "2026-11-06", 3, 1, 3, 1), fixture, game(7, "2026-11-28T17:00:00Z"),
             game(8, "2026-11-29"), { ...game(9, "2026-11-25"), status: "postponed" },
             { ...game(10, "2026-11-24"), away_score: null }];
-        expect(recentLeagueForm(history, fixture, 1)).toEqual({ played: 5, scored: 7, conceded: 6, scoredIn: 4 });
-        expect(recentLeagueForm(history, fixture, 2)).toEqual({ played: 1, scored: 0, conceded: 0, scoredIn: 0 });
-        expect(renderForm(history)).toContain("4 / 5");
+        expect(recentLeagueForm(history, fixture, 1)).toEqual({ played: 5, scored: 7, conceded: 6, scoredIn: 4, results: ["W", "W", "W", "D", "L"] });
+        expect(recentLeagueForm(history, fixture, 2)).toEqual({ played: 1, scored: 0, conceded: 0, scoredIn: 0, results: ["D"] });
     });
-    it("hides an empty section, distinguishes no history from 0:0 and ignores unknown team IDs", () => {
-        expect(renderForm([])).toBe("");
-        const html = renderForm([game(2, "2026-11-02", 1, 3, 0, 0)]);
-        expect(html).toContain("0 / 1");
-        expect(html).toContain("–");
+    it("ignores unknown team IDs", () => {
         expect(recentLeagueForm([game(2, "2026-11-02", 0)], fixture, 0).played).toBe(0);
     });
 });
 
-const model: ModelPrediction = { prediction: "HOME", probabilities: { HOME: 49, DRAW: 28, AWAY: 23 }, confidence: 49, correct: null };
-const confirmed: PrematchForecast = {
-    variant: "without_odds", recorded_at: "2026-11-28T08:03:00Z", generated_at: "2026-11-28T08:00:00Z", kickoff_at: "2026-11-28T15:00:00Z",
-    markets: { result: { prediction: "HOME", probabilities_pct: model.probabilities }, btts: null, total_goals: null },
-};
-function forecastDetails(models: Record<string, ModelPrediction>, extra = false, prematch: PredictionMatch["prematch_forecasts"] | null = { before_lineups: confirmed }) {
-    const market = (prediction: number | string, probs: Record<string, number> = {}): MarketPrediction => ({
-        models: {}, consensus: { prediction, avg_probabilities: probs, agreement: null, agreement_pct: null },
+describe("team comparison", () => {
+    const panel = (history: SofascoreMatch[], analysis: AnalysisMatch | null = null) => text(renderToStaticMarkup(createElement(TeamsPanel, {
+        homeTeam: "North", awayTeam: "South", homeForm: recentLeagueForm(history, fixture, 1), awayForm: recentLeagueForm(history, fixture, 2),
+        homeStanding: standing(2), awayStanding: undefined, analysis, finished: false, locale: "pl", t, games: null, table: null,
+    })));
+
+    it("distinguishes no history from no goals", () => {
+        const html = panel([game(2, "2026-11-02", 1, 3, 0, 0)]);
+        expect(html).toContain("|North: |0|gole strzelone|South: |–|");
+        expect(html).toContain("Znalezione mecze ligowe: North 1, South 0.");
+        expect(html).not.toContain("miejsce w tabeli");
+        expect(panel([])).toContain("Nie mamy danych o wcześniejszych meczach tych drużyn.");
     });
-    const variant: PredictionVariant = { predictions: models, odds_used: false,
-        consensus: { prediction: "HOME", avg_probabilities: model.probabilities, agreement: null, agreement_pct: null,
-            votes: { HOME: 1, DRAW: 0, AWAY: 0 }, correct: false },
-        market_predictions: { btts: market("YES", { YES: 64 }), total_goals: market(2.8),
-            ...(extra ? { over_2_5: market("UNDER", { UNDER: .76, OVER: .24 }), total_corners: market(0) } : {}) },
-    };
-    const match = { status: "finished", actual_score: "1-1", prediction_variants: { without_odds: variant }, prematch_forecasts: prematch ?? undefined } as PredictionMatch;
-    return renderToStaticMarkup(createElement(MatchPredictionVariantProvider, { match, matchFinished: true },
-        createElement(Fragment, null, createElement(OtherForecastMarkets),
-            createElement(MatchPredictions, {}), createElement(MarketSettlement))));
-}
-describe("optional match details", () => {
-    it("shows nothing for one real pick, including when a consensus or abstention is also present", () => {
-        expect(forecastDetails({ Forest: model, consensus: model, MLP: { ...model, prediction: null } })).toBe("");
+
+    it("skips averages that the analysis does not have", () => {
+        const goals = (xg: number) => ({ avg_xg_for: xg, avg_xg_against: xg });
+        const shots = (n: number, value: number) => ({ avg_shots: value, avg_shots_on_target: value, avg_big_chances: 0, avg_possession: value, n });
+        const analysis = (away: number, n: number) => ({ goals: { home: goals(1.5), away: goals(away) }, shots: { home: shots(5, 50), away: shots(n, away) },
+            data_quality: { goals_source: "xg" } }) as unknown as AnalysisMatch;
+        expect(averageRows(null, t, "pl")).toEqual([]);
+        expect(averageRows(analysis(0, 0), t, "pl")).toEqual([]);
+        expect(averageRows(analysis(1.2, 5), t, "pl").map(({ key }) => key)).toEqual(["xg_for", "xg_against", "shots", "possession"]);
     });
-    it("shows populated markets and compares real models, without repeating the main markets", () => {
-        const html = forecastDetails({ Forest: model, MLP: model }, true);
-        for (const text of ["compare_result_models", "Forest", "MLP", "more_markets", "76%", "total_corner_count", ">0<", "market_settlement"]) expect(html).toContain(text);
-        for (const text of ["forecast_btts", "unavailable", "confidence", "agreement"]) expect(html).not.toContain(text);
-    });
-    it("does not repeat a settled market in the other markets list", () => {
-        const html = forecastDetails({ Forest: model, MLP: model }, true);
-        expect(html.match(/76%/g)).toHaveLength(1);
-        expect(html).toContain("total_corner_count");
-    });
-    it("shows report-only markets without verdicts, even when 1X2 has a pre-match record", () => {
-        const late = { ...confirmed, recorded_at: confirmed.kickoff_at! };
-        for (const prematch of [null, { before_lineups: late }, { before_lineups: confirmed }]) {
-            const html = forecastDetails({ Forest: model, MLP: model }, true, prematch);
-            for (const text of ["market_settlement", "market_settlement_report_hint", "report_forecast_unconfirmed", "over_25", "76%"]) expect(html).toContain(text);
-            for (const text of [">correct<", ">incorrect<"]) expect(html).not.toContain(text);
-        }
+
+    it("shows both teams with their neighbours in the table", () => {
+        const table = Array.from({ length: 12 }, (_, i) => standing(i + 1));
+        const positions = (...ids: number[]) => excerptRows(table, ids).map(row => row?.position ?? null);
+        expect(positions(2, 9)).toEqual([1, 2, 3, null, 8, 9, 10, null]);
+        expect(positions(1, 5)).toEqual([1, 2, 3, 4, 5, 6, null]);
+        expect(positions(77)).toEqual([null]);
     });
 });
 
-describe("post-match prediction review", () => {
-    const finished = (prematch: PredictionMatch["prematch_forecasts"] | null, confidence: number | null = 49) => {
-        const consensus = { prediction: "HOME", avg_probabilities: model.probabilities, agreement: null, agreement_pct: null,
-            votes: { HOME: 2, DRAW: 0, AWAY: 0 }, correct: true } as const;
-        const variant: PredictionVariant = { predictions: { Forest: { ...model, confidence, correct: true }, MLP: { ...model, confidence, correct: true } },
-            odds_used: false, consensus, market_predictions: {} };
-        return { status: "finished", actual_score: "1-1", prediction_variants: { without_odds: variant },
-            prematch_forecasts: prematch ?? undefined } as PredictionMatch;
+describe("recent matches", () => {
+    const item = (eventId: number, homeScore: number | null, awayScore: number | null): MatchHistoryItem => ({
+        eventId, date: "2026-01-12", homeTeamId: 1, homeTeam: "North", awayTeamId: 2, awayTeam: "South", homeScore, awayScore });
+
+    it("reads the result for the chosen team and does not guess a missing one", () => {
+        expect([resultForTeam(item(1, 2, 1), 1), resultForTeam(item(1, 2, 1), 2), resultForTeam(item(1, 1, 1), 1), resultForTeam(item(1, null, null), 1)])
+            .toEqual(["W", "L", "D", null]);
+    });
+
+    it("shows five matches, the balance and the penalty score", () => {
+        const h2h = Array.from({ length: 7 }, (_, i) => ({ ...item(i, 1, 1), penalties: i ? null : { home: 3, away: 5 } }));
+        const html = renderToStaticMarkup(createElement(MatchGames, { homeTeam: "North", awayTeam: "South", homeTeamId: 1, awayTeamId: 2,
+            h2h, homeRecent: [], awayRecent: [], h2hStats: { homeWins: 0, draws: 6, awayWins: 1 } }));
+        expect(html.match(/<li>/g)).toHaveLength(5);
+        expect(text(html)).toContain("(karne 3:5)");
+        expect(text(html)).toContain("remisy |6|, South |1|");
+        expect(html).toContain("Pokaż wszystkie (7)");
+    });
+});
+
+describe("match header and tabs", () => {
+    it("shows the form letters with a description for screen readers", () => {
+        const html = renderToStaticMarkup(createElement(MatchHeader, { main: "17:30", notes: ["20 gru 2026"],
+            home: { id: 42, name: "Arsenal", form: ["L", "D", "W"] }, away: { id: 0, name: "W49 / W50", candidates: [{ teamId: 5 }, { teamId: 6 }], form: [] } }));
+        expect(html).toContain("Ostatnie mecze ligowe, od najstarszego: porażka, remis, wygrana");
+        expect(text(html)).toContain("|P|R|W|");
+        expect(html).toContain('href="/team/42"');
+        expect(html.match(/<button/g)).toHaveLength(1);
+        expect(html.match(/<img/g)).toHaveLength(3);
+    });
+
+    it("shows no tab bar for a single section", () => {
+        const tab = (key: string) => ({ key, label: key, content: `content of ${key}` });
+        expect(renderToStaticMarkup(createElement(MatchTabs, { tabs: [tab("teams")] }))).not.toContain("tablist");
+        const html = renderToStaticMarkup(createElement(MatchTabs, { tabs: [tab("teams"), tab("models")] }));
+        expect(html.match(/aria-selected="true"/g)).toHaveLength(1);
+        expect(html.match(/hidden=""/g)).toHaveLength(1);
+    });
+});
+
+describe("lineups and statistics", () => {
+    const snapshot: MatchLineupSnapshot = {
+        event_id: 1, status: "finished", updated_at: "2026-12-11T22:00:00Z", confirmed: false,
+        home: { starters: [{ id: 1, name: "Maduka Okoye", short_name: "M. Okoye", jersey_number: "40", position: "G", captain: true }], substitutes: [] },
+        away: { formation: "4-4-2", starters: [], substitutes: [{ id: 2, name: "Simone Fini", rating: 8.8 }] },
+        top_rated_player: { id: 2, name: "Simone Fini", rating: 8.8, team_side: "away", selection_method: "highest_rating" },
     };
-    const review = (match: PredictionMatch, actualResult: "HOME" | "DRAW" = "DRAW") =>
-        renderToStaticMarkup(createElement(MatchPredictionVariantProvider, { match, matchFinished: true },
-            createElement(PostMatchInsights, { homeTeam: "North", awayTeam: "South", homeScore: 1, awayScore: 1, actualResult,
-                stats: [], xgHome: null, xgAway: null })));
-    const verdicts = [">correct<", ">incorrect<", "Trafiony", "Nietrafiony"];
 
-    it("shows the saved 1X2 pick without its own verdict", () => {
-        for (const actualResult of ["HOME", "DRAW"] as const) {
-            const html = review(finished({ before_lineups: confirmed }), actualResult);
-            expect(html).toContain("consensus_pick");
-            expect(html).not.toContain("report_forecast_unconfirmed");
-            for (const text of verdicts) expect(html).not.toContain(text);
-        }
+    it("shows the shirt number when a player has no rating", () => {
+        const html = text(renderToStaticMarkup(createElement(MatchLineups, { snapshot, homeTeam: "Udinese", awayTeam: "Frosinone" })));
+        expect(html).toContain("|40|");
+        expect(html).toContain("Okoye (K)");
+        expect(html).toContain("Najwyższa ocena: Simone Fini, 8,8");
+        expect(html).toContain("Te składy nie są jeszcze potwierdzone.");
+        expect(html).toContain("|Frosinone, 4-4-2|");
     });
 
-    it("leaves a 1:1 draw decided on penalties to the 90-minute settlement table", () => {
-        const draw = { ...confirmed, markets: { ...confirmed.markets, result: { prediction: "DRAW", probabilities_pct: { HOME: 30, DRAW: 40, AWAY: 30 } } } };
-        const match = finished({ before_lineups: draw });
-        const table = renderToStaticMarkup(MatchForecastSummary({ match, status: "finished", score90: { home: 1, away: 1 }, locale: "pl" }));
-        expect(table).toMatch(/1X2.*?Remis.*?Remis.*?Trafiony/);
-        expect(table).not.toContain("Nietrafiony");
-        const card = review(match, "HOME");
-        expect(card).toContain("draw_short");
-        for (const text of verdicts) expect(card).not.toContain(text);
-    });
-
-    it("shows a report pick without a verdict and does not count model hits", () => {
-        const html = review(finished(null));
-        expect(html).toContain("report_forecast_unconfirmed");
-        for (const text of [...verdicts, "models_correct", "2/2"]) expect(html).not.toContain(text);
-    });
-
-    it("shows the highest-confidence card only when a model has a confidence value", () => {
-        const boxes = (html: string) => html.match(/rounded-2xl border/g)?.length ?? 0;
-        const withCard = review(finished(null));
-        const html = review(finished(null, null));
-        expect(withCard).toContain("best_confidence_model");
-        expect(html).not.toContain("best_confidence_model");
-        expect(boxes(html)).toBe(boxes(withCard) - 1);
+    it("does not show a missing statistic as zero", () => {
+        const html = text(renderToStaticMarkup(createElement(MatchStatistics, { homeTeam: "North", awayTeam: "South", locale: "pl", t, score: { home: 2, away: 0 }, stats: [
+            { type: "Total Shots", homeValue: 10, awayValue: 0 }, { type: "Corner Kicks", homeValue: 4, awayValue: null },
+        ] })));
+        expect(html).toContain("|North: |4|Rzuty rożne|South: |–|");
+        expect(html).toContain("|North: |20%|Konwersja goli|South: |–|");
+        expect(html).not.toContain("NaN");
     });
 });

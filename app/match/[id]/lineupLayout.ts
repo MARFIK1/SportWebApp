@@ -69,15 +69,8 @@ export function formationRows(
     return [[goalkeeper], ...rows.filter((row) => row.length > 0)];
 }
 
-export function lineupPlayerLabel(player: MatchLineupPlayer): string {
-    const value = (player.short_name || player.name).trim();
-    if (value.length <= 16) return value;
-
-    const parts = value.split(/\s+/);
-    if (parts.length <= 1) return value.slice(0, 15) + "...";
-
-    const surname = parts[parts.length - 1];
-    const initial = parts[0].charAt(0);
-    const shortened = initial + ". " + surname;
-    return shortened.length <= 16 ? shortened : shortened.slice(0, 15) + "...";
+/** The name without the first name or initial: "I. Monterisi" → "Monterisi", "Virgil van Dijk" → "van Dijk". */
+export function lineupSurname(player: MatchLineupPlayer): string {
+    const name = (player.short_name || player.name).trim();
+    return name.replace(/^\S+\s+/, "");
 }

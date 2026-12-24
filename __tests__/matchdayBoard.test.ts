@@ -7,7 +7,6 @@ import { splitFavoriteMatches, visibleMatchdayGroups, type MatchdaySection } fro
 import { getTranslations } from "@/app/util/i18n/translations";
 import type { ConsensusPrediction, PredictionMatch, PrematchForecast } from "@/types/predictions";
 
-jest.mock("@/app/components/home/MatchdayPreview.module.css", () => ({}));
 
 const t = getTranslations("pl");
 const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();

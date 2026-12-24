@@ -35,6 +35,7 @@ module.exports = {
       '^.+\\.tsx?$': ['ts-jest', { tsconfig: 'tsconfig.test.json' }]
     },
     moduleNameMapper: {
+      '\\.module\\.css$': '<rootDir>/__mocks__/styles.js',
       '^@/(.*)$': '<rootDir>/$1',
       '^server-only$': '<rootDir>/__mocks__/server-only.js'
     }

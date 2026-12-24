@@ -1,4 +1,4 @@
-import { groupTimelineEvents, timelineMinuteLabel, visibleTimelineEvents } from "@/app/match/[id]/MatchTimeline";
+import { groupTimelineEvents, timelineMinuteLabel, visibleTimelineEvents } from "@/app/match/[id]/timelineEvents";
 import type { MatchTimelineEvent } from "@/types/matchEvents";
 
 function event(overrides: Partial<MatchTimelineEvent>): MatchTimelineEvent {
