@@ -809,11 +809,13 @@ function isLineupSide(value: unknown): value is MatchLineupSide {
     return Array.isArray(side.starters) && Array.isArray(side.substitutes);
 }
 
-export interface LineupPlayerProfile {
-    player: MatchLineupPlayer;
-    teamName: string;
-    reportDate: string;
+export interface PlayerLineup {
+    /** The day of the report, under which the events of the match are saved too. */
+    day: string;
     eventId: number | string;
+    side: "home" | "away";
+    teamName: string;
+    player: MatchLineupPlayer;
 }
 
 function normalizeMatchLineupSnapshot(snapshot: MatchLineupSnapshot | undefined): MatchLineupSnapshot | null {
@@ -844,37 +846,6 @@ function normalizeMatchLineupSnapshot(snapshot: MatchLineupSnapshot | undefined)
     };
 }
 
-export const findPlayerInLineupReports = cache((playerId: number): LineupPlayerProfile | null => {
-    if (!Number.isInteger(playerId) || playerId <= 0) return null;
-
-    for (const reportDate of collectReportDates().reverse()) {
-        const artifactPath = newestMatchEventsFile(
-            reportDirs().map((dir) => path.join(dir, reportDate, "match_lineups.json")),
-        );
-        if (!artifactPath) continue;
-
-        const artifact = readJson<MatchLineupsArtifact>(artifactPath);
-        if (artifact?.schema_version !== 1 || !artifact.matches || typeof artifact.matches !== "object") continue;
-
-        for (const rawSnapshot of Object.values(artifact.matches)) {
-            const snapshot = normalizeMatchLineupSnapshot(rawSnapshot);
-            if (!snapshot) continue;
-
-            for (const [side, teamName] of [
-                [snapshot.home, snapshot.home_team],
-                [snapshot.away, snapshot.away_team],
-            ] as const) {
-                const player = [...side.starters, ...side.substitutes].find((candidate) => candidate.id === playerId);
-                if (player) {
-                    return { player, teamName: teamName ?? "", reportDate, eventId: snapshot.event_id };
-                }
-            }
-        }
-    }
-
-    return null;
-});
-
 function readMatchLineupsArtifact(date: string): MatchLineupsArtifact | null {
     const safeDate = safeReportDate(date);
     if (!safeDate) return null;
@@ -888,6 +859,21 @@ function readMatchLineupsArtifact(date: string): MatchLineupsArtifact | null {
     if (artifact?.schema_version !== 1 || !artifact.matches || typeof artifact.matches !== "object") return null;
     return artifact;
 }
+
+/** Every saved lineup with the player, from the newest. */
+export const findPlayerLineups = cache((playerId: number): PlayerLineup[] => {
+    if (!Number.isInteger(playerId) || playerId <= 0) return [];
+
+    return collectReportDates().reverse().flatMap((day) =>
+        Object.values(readMatchLineupsArtifact(day)?.matches ?? {}).flatMap((saved) => {
+            const snapshot = normalizeMatchLineupSnapshot(saved);
+            return (["home", "away"] as const).flatMap((side) => {
+                const { starters = [], substitutes = [] } = snapshot?.[side] ?? {};
+                const player = [...starters, ...substitutes].find(({ id }) => id === playerId);
+                return snapshot && player ? [{ day, eventId: snapshot.event_id, side, teamName: snapshot[`${side}_team`] ?? "", player }] : [];
+            });
+        }));
+});
 
 export const loadMatchLineupSnapshot = cache((
     date: string,

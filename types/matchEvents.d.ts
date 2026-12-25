@@ -32,6 +32,8 @@ export interface MatchTimelineEvent {
     home_score?: number;
     away_score?: number;
     length?: number;
+    /** A card that the referee took back. */
+    rescinded?: boolean;
 }
 
 export interface MatchEventSnapshot {

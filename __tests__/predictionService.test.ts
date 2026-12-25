@@ -6,7 +6,7 @@ import {
     computeCompetitionReliability,
     computeConsensusAccuracy,
     computeConsensusConfidenceBuckets,
-    findPlayerInLineupReports,
+    findPlayerLineups,
     computeResultTypeAccuracy,
     getMatchPrediction,
     loadMatchEventSnapshot,
@@ -516,7 +516,7 @@ describe("match lineup snapshots", () => {
         expect(loadMatchLineupSnapshot("2026-07-28", 99)?.top_rated_player).toBeUndefined();
     });
 
-    it("finds a player in the newest lineup report", () => {
+    it("finds every lineup with a player, from the newest", () => {
         mockedFs.readdirSync.mockReturnValue(["2026-07-27", "2026-07-28"] as never);
         mockedFs.readFileSync.mockImplementation((filePath: unknown) => {
             const reportDate = String(filePath).includes("2026-07-28") ? "2026-07-28" : "2026-07-27";
@@ -549,16 +549,14 @@ describe("match lineup snapshots", () => {
             });
         });
 
-        expect(findPlayerInLineupReports(55)).toEqual({
-            player: expect.objectContaining({
-                id: 55,
-                name: "Current Player",
-                position: "D",
-            }),
-            teamName: "Current Team",
-            reportDate: "2026-07-28",
-            eventId: 123,
-        });
+        const player = expect.objectContaining({ id: 55, name: "Current Player", position: "D" });
+        expect(findPlayerLineups(55)).toEqual([
+            { day: "2026-07-28", eventId: 123, side: "home", teamName: "Current Team", player },
+            { day: "2026-07-27", eventId: 123, side: "home", teamName: "Previous Team", player },
+        ]);
+        expect(findPlayerLineups(77).map(({ side, teamName }) => [side, teamName])).toEqual([["away", "Away Team"], ["away", "Away Team"]]);
+        expect(findPlayerLineups(56)).toEqual([]);
+        expect(findPlayerLineups(NaN)).toEqual([]);
     });
 });
 

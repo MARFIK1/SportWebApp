@@ -10,7 +10,7 @@ import { formatPercent } from "@/app/predictions/predictionBoard";
 import { competitionName } from "@/app/util/league/competitionName";
 import { OUTCOMES } from "@/app/util/predictions/confidence";
 import { teamLabel } from "@/app/util/predictions/worldCupSlotNames";
-import type { TeamCompetition, TeamView } from "./teamView";
+import type { TeamCompetition, TeamGame, TeamView } from "./teamView";
 import s from "./Team.module.css";
 
 /** The letter of a result with the whole word for screen readers. */
@@ -63,6 +63,16 @@ function NextTeam({ team, away }: { team: LeagueTeam; away?: boolean }) {
     </span>;
 }
 
+/** The pick of the models in words, such as "Pick: Arsenal to win" and "(8 of 8 models)". */
+export function PickText({ game: { home, away, pick } }: { game: TeamGame }) {
+    const { t } = useLanguage();
+    return pick && <>
+        <b>{pick.outcome !== "DRAW" ? t("match_pick_win").replace("{team}", pick.outcome === "HOME" ? home.name : away.name)
+            : t(pick.drawByRule ? "league_pick_draw_by_rule" : "match_pick_draw")}</b>
+        {pick.agreement && <span> ({t("league_models").replace("{count}", String(pick.agreement.count)).replace("{total}", String(pick.agreement.total))})</span>}
+    </>;
+}
+
 export function NextGame({ next: { game, probabilities }, today }: { next: NonNullable<TeamView["next"]>; today: string }) {
     const { t, locale } = useLanguage();
     const { home, away, pick } = game;
@@ -85,10 +95,6 @@ export function NextGame({ next: { game, probabilities }, today }: { next: NonNu
                     <i key={outcome} data-picked={outcome === pick?.outcome || undefined} style={{ flexGrow: chances[outcome] ?? 0 }} />)}</span>
             </>}
         </div>
-        {pick && <p className={s.nextPick}>
-            <b>{pick.outcome !== "DRAW" ? t("match_pick_win").replace("{team}", pick.outcome === "HOME" ? home.name : away.name)
-                : t(pick.drawByRule ? "league_pick_draw_by_rule" : "match_pick_draw")}</b>
-            {pick.agreement && <span> ({t("league_models").replace("{count}", String(pick.agreement.count)).replace("{total}", String(pick.agreement.total))})</span>}
-        </p>}
+        {pick && <p className={s.nextPick}><PickText game={game} /></p>}
     </>;
 }

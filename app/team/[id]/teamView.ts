@@ -86,7 +86,22 @@ const MOST_LINEUPS = 5;
 /** A tournament that ended over a year ago says nothing about the team today. */
 const CURRENT_DAYS = 365;
 
-const plays = (teamId: number) => (match: SofascoreMatch) => match.home_team_id === teamId || match.away_team_id === teamId;
+/** A match with the competition it was played in. */
+export interface SeasonMatch {
+    match: SofascoreMatch;
+    competition: Competition;
+}
+
+type LoadReport = (day: string) => PredictionReport | null;
+
+export const plays = (teamId: number) => (match: SofascoreMatch) => match.home_team_id === teamId || match.away_team_id === teamId;
+
+/** The matches that pass the filter, from the newest. */
+export function matchesFromNewest(seasons: TeamSeasons[], filter: (match: SofascoreMatch) => boolean): SeasonMatch[] {
+    return seasons.flatMap(({ competition, matches }) =>
+        deduplicateMatchesByEventId(matches.filter(filter)).map((match) => ({ match, competition })))
+        .sort((a, b) => b.match.date.localeCompare(a.match.date));
+}
 
 function daysBefore(day: string, days: number): string {
     return new Date(Date.parse(`${day}T00:00:00Z`) - days * 86_400_000).toISOString().slice(0, 10);
@@ -114,6 +129,23 @@ function resultOf({ score, penalties, home }: Pick<LeagueGame, "score" | "penalt
     if (!score) return null;
     const margin = (score.home - score.away || (penalties ? penalties.home - penalties.away : 0)) * (home.id === teamId ? 1 : -1);
     return margin > 0 ? "W" : margin < 0 ? "L" : "D";
+}
+
+/** A match from the side of one team. */
+export function toTeamGame({ match, competition: { slug, name } }: SeasonMatch, teamId: number, today: string, report?: PredictionMatch): TeamGame {
+    const game = toGame(match, today, report);
+    return { ...game, competition: { slug, name }, result: resultOf(game, teamId), judged: null };
+}
+
+const reportOf = ({ event_id, date }: SofascoreMatch, loadReport: LoadReport) =>
+    loadReport(date.slice(0, 10))?.matches.find((match) => match.event_id === event_id);
+
+/** The nearest match from today on, with its forecast. */
+export function nextGame(matches: SeasonMatch[], teamId: number, today: string, loadReport: LoadReport): TeamView["next"] {
+    const next = matches.findLast((item) => toTeamGame(item, teamId, today).state === "upcoming");
+    if (!next) return null;
+    const report = reportOf(next.match, loadReport);
+    return { game: toTeamGame(next, teamId, today, report), probabilities: report ? toBoardRow(report).probabilities : null };
 }
 
 /** Only a pick saved before the match counts, like in the accuracy of the models. */
@@ -149,8 +181,8 @@ function toLineup(game: TeamGame, side: MatchLineupSide, events: MatchEventSnaps
 const playerKey = ({ id, name }: TeamPlayer) => id ?? name;
 
 /** Counted in tenths, so that 7.35 is always rounded up. */
-function averageRating(games: PlayerGames["games"]): number | null {
-    const tenths = games.flatMap((game) => game?.rating != null ? [Math.round(game.rating * 10)] : []);
+export function averageRating(ratings: (number | null | undefined)[]): number | null {
+    const tenths = ratings.flatMap((rating) => rating != null ? [Math.round(rating * 10)] : []);
     return tenths.length > 0 ? Math.floor(tenths.reduce((sum, rating) => sum + rating, 0) / tenths.length + .5) / 10 : null;
 }
 
@@ -165,7 +197,7 @@ function playersOf(lineups: TeamLineup[]): PlayerGames[] {
             const played = starter ?? cameOn.find(same);
             return played ? { started: starter !== undefined, rating: played.rating } : null;
         });
-        return { player, games, average: averageRating(games) };
+        return { player, games, average: averageRating(games.map((game) => game?.rating)) };
     }).sort((a, b) => count(b.games, true) - count(a.games, true) || count(b.games, false) - count(a.games, false));
 }
 
@@ -174,30 +206,21 @@ export function buildTeamView({ teamId, seasons: allSeasons, today, loadReport, 
     teamId: number;
     seasons: TeamSeasons[];
     today: string;
-    loadReport: (day: string) => PredictionReport | null;
+    loadReport: LoadReport;
     loadLineup: (day: string, eventId: number) => MatchLineupSnapshot | null;
     loadEvents: (day: string, eventId: number) => MatchEventSnapshot | null;
     loadSquad: (teamName: string) => PlayerInfo[];
 }): TeamView | null {
     const seasons = allSeasons.filter(({ matches }) => matches.some(plays(teamId)));
-    const own = seasons.flatMap(({ competition, matches }) =>
-        deduplicateMatchesByEventId(matches.filter(plays(teamId))).map((match) => ({ match, competition })))
-        .sort((a, b) => b.match.date.localeCompare(a.match.date));
+    const own = matchesFromNewest(seasons, plays(teamId));
     if (own.length === 0) return null;
     const { home_team_id, home_team, away_team } = own[0].match;
     const name = home_team_id === teamId ? home_team : away_team;
 
-    const reportOf = ({ event_id, date }: SofascoreMatch) => loadReport(date.slice(0, 10))?.matches.find((match) => match.event_id === event_id);
-    const describe = ({ match, competition: { slug, name: competitionName } }: typeof own[number], report?: PredictionMatch): TeamGame => {
-        const game = toGame(match, today, report);
-        return { ...game, competition: { slug, name: competitionName }, result: resultOf(game, teamId), judged: null };
-    };
-    const games = own.map((item) => ({ item, game: describe(item) }));
-    const nextItem = games.findLast(({ game }) => game.state === "upcoming")?.item;
-    const nextReport = nextItem && reportOf(nextItem.match);
+    const games = own.map((item) => ({ item, game: toTeamGame(item, teamId, today) }));
     // Reports are large, so only those of the shown matches are read.
     const results = games.filter(({ game }) => game.state === "finished").slice(0, MOST_RESULTS)
-        .map(({ item, game }) => ({ ...game, judged: judgedPick(reportOf(item.match)) }));
+        .map(({ item, game }) => ({ ...game, judged: judgedPick(reportOf(item.match, loadReport)) }));
 
     const lineups: ReturnType<typeof toLineup>[] = [];
     for (const game of results) {
@@ -215,7 +238,7 @@ export function buildTeamView({ teamId, seasons: allSeasons, today, loadReport, 
         name,
         competitions: tables.map(({ competition, season, group, row }) => ({ competition: { slug: competition.slug, name: competition.name }, season, group, row })),
         table: tables[0] ? { rows: tables[0].rows, zones: tables[0].zones } : null,
-        next: nextItem ? { game: describe(nextItem, nextReport), probabilities: nextReport ? toBoardRow(nextReport).probabilities : null } : null,
+        next: nextGame(own, teamId, today, loadReport),
         results,
         noResult: games.filter(({ game }) => game.state === "noResult" && game.day >= (results.at(-1)?.day ?? "")).map(({ game }) => game),
         lineups: lineups.map(({ game, formation, rows, cameOn }) => ({ game, formation, rows, cameOn })),

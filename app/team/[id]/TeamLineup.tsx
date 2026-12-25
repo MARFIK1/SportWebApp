@@ -5,6 +5,7 @@ import type { CSSProperties, ReactNode } from "react";
 import { useLanguage } from "@/app/components/common/LanguageProvider";
 import TeamLogo from "@/app/components/common/TeamLogo";
 import { shortDay } from "@/app/league/[slug]/leagueDisplay";
+import { pitchSpot } from "@/app/match/[id]/lineupLayout";
 import { competitionName } from "@/app/util/league/competitionName";
 import { gameTitle } from "./TeamGames";
 import type { TeamGame, TeamLineup as Lineup, TeamPlayer } from "./teamView";
@@ -23,14 +24,17 @@ export function Rival({ game: { home, away }, teamId }: { game: TeamGame; teamId
     return <TeamLogo teamId={(home.id === teamId ? away.id : home.id) ?? 0} alt="" size={24} className={s.crest} />;
 }
 
-/** In percent of the pitch: how far from the own goal and how far from the left side. */
 function spot(row: number, rows: number, index: number, count: number): CSSProperties {
-    const step = Math.min(40, 100 / count);
-    return {
-        "--along": `${8 + row * 82 / Math.max(1, rows - 1)}%`,
-        "--across": `${50 - (index - (count - 1) / 2) * step}%`,
-        "--room": `${Math.min(34, 100 / count)}%`,
-    } as CSSProperties;
+    const { along, across } = pitchSpot(row, rows, index, count);
+    return { "--along": `${along}%`, "--across": `${across}%`, "--room": `${Math.min(34, 100 / count)}%` } as CSSProperties;
+}
+
+/** The lines of a pitch with the goals at the top and at the bottom. */
+export function UprightPitch() {
+    return <svg viewBox="0 0 82 100" preserveAspectRatio="none" aria-hidden="true">
+        <path vectorEffect="non-scaling-stroke" d="M0 50H82M18 0V15H64V0M18 100V85H64V100M31 0V5H51V0M31 100V95H51V100" />
+        <ellipse vectorEffect="non-scaling-stroke" cx="41" cy="50" rx="11" ry="11" />
+    </svg>;
 }
 
 function Pitch({ rows, label }: { rows: TeamPlayer[][]; label: string }) {
@@ -41,10 +45,7 @@ function Pitch({ rows, label }: { rows: TeamPlayer[][]; label: string }) {
             <path vectorEffect="non-scaling-stroke" d="M81 0V100M0 22H24V78H0M162 22H138V78H162M0 38H8V62H0M162 38H154V62H162" />
             <ellipse vectorEffect="non-scaling-stroke" cx="81" cy="50" rx="14" ry="14" />
         </svg>
-        <svg viewBox="0 0 82 100" preserveAspectRatio="none" aria-hidden="true">
-            <path vectorEffect="non-scaling-stroke" d="M0 50H82M18 0V15H64V0M18 100V85H64V100M31 0V5H51V0M31 100V95H51V100" />
-            <ellipse vectorEffect="non-scaling-stroke" cx="41" cy="50" rx="11" ry="11" />
-        </svg>
+        <UprightPitch />
         {rows.flatMap((row, rowIndex) => row.map((player, index) =>
             <PlayerLink key={player.id ?? player.name} player={player} className={s.onPitch} style={spot(rowIndex, rows.length, index, row.length)}>
                 <b data-best={(best > 0 && player.rating === best) || undefined}>{player.number ?? "–"}</b>

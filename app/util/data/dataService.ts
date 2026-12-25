@@ -446,10 +446,6 @@ export function buildMatchLookupMaps(competitions: Competition[]): MatchLookupMa
     return maps;
 }
 
-export function buildTeamIdMap(competitions: Competition[]): Map<string, number> {
-    return new Map(Object.entries(buildMatchLookupMaps(competitions).teamIds));
-}
-
 export function loadLatestPlayers(competition: Competition): Record<string, PlayerInfo[]> {
     // Prebuilt data has a single players.json per competition
     const prebuiltPath = path.join(DATA_DIR, competition.dataPath, "players.json");

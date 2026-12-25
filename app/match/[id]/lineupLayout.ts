@@ -71,6 +71,14 @@ export function formationRows(
     return [[goalkeeper], ...rows.filter((row) => row.length > 0)];
 }
 
+/** In percent of the pitch: how far from the own goal and how far from the left side. */
+export function pitchSpot(row: number, rows: number, index: number, count: number): { along: number; across: number } {
+    return {
+        along: 8 + row * 82 / Math.max(1, rows - 1),
+        across: 50 - (index - (count - 1) / 2) * Math.min(40, 100 / count),
+    };
+}
+
 /** The name without the first name or initial: "I. Monterisi" → "Monterisi", "Virgil van Dijk" → "van Dijk". */
 export function lineupSurname(player: MatchLineupPlayer): string {
     const name = (player.short_name || player.name).trim();
