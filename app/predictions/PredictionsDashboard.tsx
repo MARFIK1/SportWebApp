@@ -1,31 +1,30 @@
 import {
     listReportDates,
     loadPredictionReport,
-    aggregateAccuracy,
     loadComparisonSummary,
     loadModelDiagnostics,
-    computeAccuracyOverTime,
-    computeResultTypeAccuracy,
+    loadSettledPicks,
     computeConsensusAccuracy,
     computeCompetitionReliability,
     computeConsensusConfidenceBuckets,
-    getModelAccuracySummary,
     summarizeAccuracySkips,
 } from "../util/data/predictionService";
 import { competitionName } from "../util/league/competitionName";
 import { getCompetitionDisplayPriority, resolveCompetitionByDataPath } from "../util/league/leagueRegistry";
 import { buildMatchLookupMaps } from "../util/data/dataService";
 import PredictionsClient from "./PredictionsClient";
-import ModelComparisonCharts from "./ModelComparisonCharts";
+import { buildModelComparison } from "./modelComparison";
 import ModelDiagnosticsPanel from "./ModelDiagnosticsPanel";
-import PublicModelInsights from "./PublicModelInsights";
+import ModelSection from "./ModelSection";
 import PredictionQualityPanel from "./PredictionQualityPanel";
 import TrustPanel, { AccuracyBars } from "./TrustPanel";
 import s from "./Predictions.module.css";
 import { getServerLocale } from "../util/i18n/getLocale";
 import { getTranslations } from "../util/i18n/translations";
 import { normalizeReportDate, todayYmd } from "../util/data/dateUtils";
-import type { ModelAccuracy } from "@/types/predictions";
+
+/** How many last weeks the comparison of the models covers. */
+const WEEKS = 6;
 
 function competitionLabel(key: string, t: (key: string) => string): string {
     const known = resolveCompetitionByDataPath(key);
@@ -77,11 +76,7 @@ export default async function PredictionsDashboard({
         );
     }
 
-    const allDatesAccuracy = aggregateAccuracy();
-    const comparisonSummary = loadComparisonSummary();
-    const modelDiagnostics = loadModelDiagnostics();
-    const accuracyOverTime = computeAccuracyOverTime();
-    const resultTypeBreakdown = computeResultTypeAccuracy(dates);
+    const modelComparison = buildModelComparison(loadSettledPicks(WEEKS), loadComparisonSummary(), locale);
     const competitionReliability = computeCompetitionReliability();
     const consensusConfidenceBuckets = computeConsensusConfidenceBuckets();
 
@@ -111,15 +106,6 @@ export default async function PredictionsDashboard({
 
     const consensusAcc = computeConsensusAccuracy(report.matches);
     const leftOut = Object.values(summarizeAccuracySkips(report.matches)).reduce((sum, count) => sum + count, 0);
-    const dayAccuracy = getModelAccuracySummary(report);
-    const modelRows = (accuracy: Record<string, ModelAccuracy>) => Object.entries(accuracy)
-        .filter(([model, { total }]) => model !== "consensus" && total > 0)
-        .sort(([, a], [, b]) => b.accuracy_pct - a.accuracy_pct)
-        .map(([model, stats]) => ({ ...stats, key: model, label: model }));
-    const rankings = [
-        { period: "day", rows: modelRows(dayAccuracy) },
-        { period: "all_time", rows: modelRows(allDatesAccuracy) },
-    ];
     const competitionRows = competitionReliability.filter((row) => row.total > 0).slice(0, 8)
         .map((row) => ({ ...row, key: row.competitionKey, label: competitionLabel(row.competitionKey, t) }));
 
@@ -134,7 +120,7 @@ export default async function PredictionsDashboard({
                 basePath={basePath}
                 buckets={consensusConfidenceBuckets}
             >
-                <TrustPanel buckets={consensusConfidenceBuckets} day={consensusAcc} leftOut={leftOut} locale={locale} t={t} />
+                <TrustPanel buckets={consensusConfidenceBuckets} day={consensusAcc} leftOut={leftOut} t={t} />
             </PredictionsClient>
 
             {competitionRows.length > 0 && (
@@ -142,39 +128,12 @@ export default async function PredictionsDashboard({
                     <summary>{t("public_competition_reliability")}</summary>
                     <div className={s.info}>
                         <p>{t("public_competition_hint")}</p>
-                        <AccuracyBars rows={competitionRows} locale={locale} />
+                        <AccuracyBars rows={competitionRows} t={t} />
                     </div>
                 </details>
             )}
 
-            <details className={`${s.panel} ${s.fold}`}>
-                <summary>{t("model_performance")}</summary>
-                <div className={`${s.info} ${s.rankings}`}>
-                    {rankings.map(({ period, rows }) => (
-                        <div key={period}>
-                            <h3>{t("model_performance")} ({t(period)})</h3>
-                            {rows.length > 0 ? <AccuracyBars rows={rows} locale={locale} /> : <p className={s.note}>{t("no_model_records")}</p>}
-                        </div>
-                    ))}
-                </div>
-            </details>
-
-            <details className={`${s.panel} ${s.fold}`}>
-                <summary>{t("ml_comparison")}</summary>
-                <div className={s.info}>
-                    <ModelComparisonCharts
-                        comparison={comparisonSummary}
-                        accuracyOverTime={accuracyOverTime}
-                        resultTypeBreakdown={resultTypeBreakdown}
-                    />
-                    <PublicModelInsights
-                        comparison={comparisonSummary}
-                        diagnostics={modelDiagnostics}
-                        accuracyOverTime={accuracyOverTime}
-                        t={t}
-                    />
-                </div>
-            </details>
+            {modelComparison && <ModelSection {...modelComparison} />}
 
             {showDiagnostics && report.prediction_quality && (
                 <PredictionQualityPanel quality={report.prediction_quality} />
@@ -218,7 +177,7 @@ export default async function PredictionsDashboard({
                 </section>
             )}
 
-            {showDiagnostics && <ModelDiagnosticsPanel diagnostics={modelDiagnostics} t={t} />}
+            {showDiagnostics && <ModelDiagnosticsPanel diagnostics={loadModelDiagnostics()} t={t} />}
 
         </div>
     );

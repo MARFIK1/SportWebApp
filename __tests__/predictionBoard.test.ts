@@ -1,10 +1,11 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
-    bucketRange, contestedRows, formatPercent, matchesFilter, similarPicks, sortRows, strongRows, toBoardRow,
+    bucketRange, contestedRows, countOf, dayChart, formatPercent, matchesFilter, pickLevel, similarPicks, sortRows, strongRows, toBoardRow, wholePercent,
     type BoardFilter,
 } from "@/app/predictions/predictionBoard";
-import { MatchDetails, PickCells, RowTags, SavedPickResult } from "@/app/predictions/PredictionsClient";
+import DayChart from "@/app/predictions/DayChart";
+import { ChanceBar, MatchDetails, RowTags, SavedPickResult } from "@/app/predictions/PredictionsClient";
 import TrustPanel from "@/app/predictions/TrustPanel";
 import { getTranslations } from "@/app/util/i18n/translations";
 import type { MatchResult, PredictionMatch } from "@/types/predictions";
@@ -71,7 +72,7 @@ describe("board rows", () => {
         const empty = row({ pick: null, agreement: null });
         expect(empty).toMatchObject({ pick: null, agreement: null, strong: false, contested: false, unconfirmed: false });
         expect(empty.probabilities).toEqual({ HOME: null, DRAW: null, AWAY: null });
-        const html = renderToStaticMarkup(createElement(PickCells, { row: empty, t }));
+        const html = renderToStaticMarkup(createElement(ChanceBar, { probabilities: empty.probabilities, pick: empty.pick, t }));
         expect(text(html)).toBe("Brak prognozy");
     });
 });
@@ -98,7 +99,7 @@ describe("finished matches", () => {
     });
 
     it("says once that single model picks were not saved", () => {
-        const render = (options: Options) => text(renderToStaticMarkup(createElement(MatchDetails, { row: row(options), buckets, href: null, locale: "pl", t })));
+        const render = (options: Options) => text(renderToStaticMarkup(createElement(MatchDetails, { row: row(options), buckets, href: null, t })));
         const unsaved = render({ score: "2-0", saved });
         expect(unsaved.match(/nie zapisano przed meczem/g)).toHaveLength(1);
         expect(unsaved).not.toContain("Niepotwierdzona");
@@ -138,6 +139,35 @@ describe("board order and filters", () => {
         expect(ids(contestedRows(rows))).toEqual(["draw", "split"]);
     });
 
+    it("marks high confidence and contested picks", () => {
+        expect(rows.map(pickLevel)).toEqual(["strong", "strong", "contested", "contested", undefined]);
+    });
+
+    it("places every pick of the day by its confidence", () => {
+        const chart = dayChart([...rows, row({ id: "same", probabilities: [60.9, 24, 15.1] }), row({ id: "none", pick: null })])!;
+        expect(chart.dots.map(({ row: { match: { id } }, bin, stack }) => [id, bin, stack])).toEqual([
+            ["draw", 0, 0], ["split", 3, 0], ["done", 7, 0], ["late", 12, 0], ["same", 12, 1], ["early", 17, 0],
+        ]);
+        expect(chart).toMatchObject({ bins: 18, height: 2 });
+        expect(chart.ticks.map(({ value }) => value)).toEqual([40, 50, 60, 70]);
+        expect(chart.ticks[3].left).toBeCloseTo((34 / 36) * 100);
+        expect(dayChart(rows.slice(0, 1))).toBeNull();
+    });
+
+    it("widens the axis when all picks are alike", () => {
+        const chart = dayChart([row({ id: "a", probabilities: [50, 25, 25] }), row({ id: "b", probabilities: [51, 25, 24] })])!;
+        expect(chart).toMatchObject({ bins: 13, height: 2 });
+        expect(chart.dots.map(({ bin }) => bin)).toEqual([6, 6]);
+    });
+
+    it("explains only the dots that are on the chart", () => {
+        const render = (day: typeof rows) => text(renderToStaticMarkup(createElement(DayChart, { rows: day, onOpen: () => undefined, t })));
+        expect(render(rows.slice(0, 2))).toMatch(/^wysoka pewność 60%/);
+        expect(render(rows.slice(0, 4))).toMatch(/^wysoka pewność typ sporny 40%/);
+        const saved = { pick: "HOME" as const, probabilities: [66, 20, 14] as Probabilities };
+        expect(render([row({ id: "hit", score: "1-0", saved }), row({ id: "miss", score: "0-1", saved }), row()])).toMatch(/^trafiony nietrafiony jeszcze bez wyniku/);
+    });
+
     it("filters by group", () => {
         const filtered = (filter: BoardFilter) => ids(rows.filter(item => matchesFilter(item, filter, ({ match: { id } }) => id === "late")));
         expect(filtered("all")).toHaveLength(5);
@@ -162,29 +192,32 @@ describe("accuracy so far", () => {
     it("formats percentages for the language", () => {
         expect(formatPercent(66.67, "pl")).toBe("66,7%");
         expect(formatPercent(66.67, "en")).toBe("66.7%");
+        expect([66.67, 0, null, undefined].map(wholePercent)).toEqual(["67%", "0%", "–", "–"]);
+        expect(countOf(7, 8, t)).toBe("7 z 8");
+        expect(countOf(7, 8, getTranslations("en"))).toBe("7 of 8");
     });
 
     it("explains the pick next to the model table", () => {
-        const html = text(renderToStaticMarkup(createElement(MatchDetails, { row: row(), buckets, href: "/match/1", locale: "pl", t })));
+        const html = text(renderToStaticMarkup(createElement(MatchDetails, { row: row(), buckets, href: "/match/1", t })));
         expect(html).toContain("1 · Wygrana gospodarzy. Zgodność modeli: 8 z 8. Podobnie pewne typy (60% i więcej) trafiały dotąd 32 z 48 razy.");
-        expect(html).toContain("LightGBM 66,0% (typ) 20,0% 14,0%");
+        expect(html).toContain("LightGBM Wygrana gospodarzy: 66% (typ) Remis: 20% Wygrana gości: 14%");
         expect(html).toContain("Otwórz mecz");
     });
 
     const trust = (props: Partial<Parameters<typeof TrustPanel>[0]>) => text(renderToStaticMarkup(createElement(TrustPanel, {
-        buckets, day: { correct: 0, incorrect: 0, total: 0, accuracy_pct: 0 }, leftOut: 0, locale: "pl", t, ...props,
+        buckets, day: { correct: 0, incorrect: 0, total: 0, accuracy_pct: 0 }, leftOut: 0, t, ...props,
     })));
 
     it("sums up all evaluated picks and hides a day without results", () => {
         const html = trust({});
-        expect(html).toContain("45,4% trafionych dotąd: 59 z 130 typów");
-        expect(html).toContain("60% i więcej 32/48 · 66,7%");
+        expect(html).toContain("45% trafionych dotąd: 59 z 130 typów");
+        expect(html).toContain("60% i więcej 67% 32 z 48");
         expect(html).not.toContain("55–60%");
         expect(html).not.toContain("Ten dzień");
     });
 
     it("shows the result of the day and never 0% when nothing was evaluated", () => {
-        expect(trust({ day: { correct: 8, incorrect: 6, total: 14, accuracy_pct: 57.1 }, leftOut: 2 })).toContain("Ten dzień: 8/14 · 57,1% Mecze poza oceną: 2");
+        expect(trust({ day: { correct: 8, incorrect: 6, total: 14, accuracy_pct: 57.1 }, leftOut: 2 })).toContain("Ten dzień: trafione 8 z 14 Mecze poza oceną: 2");
         expect(trust({ leftOut: 3 })).toContain("Ten dzień: Brak danych do oceny Mecze poza oceną: 3");
         expect(trust({ buckets: [] })).toBe("Nie ma jeszcze ocenionych typów.");
     });

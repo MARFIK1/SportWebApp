@@ -59,6 +59,13 @@ export function expandYmdDateRange(dates: string[]): string[] {
     return expandedDates;
 }
 
+/** The Monday of the week. */
+export function weekStart(date: string): string {
+    const day = new Date(date + "T12:00:00Z");
+    day.setUTCDate(day.getUTCDate() - (day.getUTCDay() + 6) % 7);
+    return day.toISOString().slice(0, 10);
+}
+
 export function todayYmd(date?: Date, timeZone = DEFAULT_REPORT_TIME_ZONE): string {
     if (date === undefined) {
         const referenceDate = appReferenceDateYmd();

@@ -137,6 +137,38 @@ export function contestedRows(rows: BoardRow[]): BoardRow[] {
         || a.confidence - b.confidence);
 }
 
+/** High confidence and contested picks look different on the board. */
+export function pickLevel(row: BoardRow): "strong" | "contested" | undefined {
+    if (row.contested) return "contested";
+    return row.strong ? "strong" : undefined;
+}
+
+/** All picks in columns two percentage points wide, with the least confident ones on the left. */
+export function dayChart(rows: BoardRow[]) {
+    const picks = rows.filter((row) => row.pick).sort((a, b) => a.confidence - b.confidence);
+    if (picks.length < 2) return null;
+    let low = Math.floor(picks[0].confidence / 2) * 2;
+    let high = Math.floor(picks[picks.length - 1].confidence / 2) * 2 + 2;
+    while (high - low < 24) {
+        low -= 2;
+        high += 2;
+    }
+    const stacks: number[] = [];
+    const column = (row: BoardRow) => Math.floor((row.confidence - low) / 2);
+    // Dots that look the same stay together in a column.
+    const order = (row: BoardRow) => row.settled ? Number(row.settled === "incorrect") : ["strong", undefined, "contested"].indexOf(pickLevel(row));
+    const dots = picks.sort((a, b) => column(a) - column(b) || order(a) - order(b)).map((row) => {
+        const bin = column(row);
+        stacks[bin] = (stacks[bin] ?? 0) + 1;
+        return { row, bin, stack: stacks[bin] - 1 };
+    });
+    const ticks = [];
+    for (let value = Math.ceil(low / 10) * 10; value <= high; value += 10) {
+        ticks.push({ value, left: ((value - low) / (high - low)) * 100 });
+    }
+    return { dots, ticks, bins: (high - low) / 2, height: Math.max(...stacks.filter(Boolean)) };
+}
+
 /** How often picks with a similar probability were correct so far. */
 export function similarPicks(confidence: number, buckets: ConsensusConfidenceBucketRow[]) {
     const bucket = buckets.find(({ min, max }) => confidence >= min && (max === null || confidence < max));
@@ -150,4 +182,13 @@ export function bucketRange({ min, max }: Pick<ConsensusConfidenceBucketRow, "mi
 
 export function formatPercent(value: number, locale: string): string {
     return `${value.toLocaleString(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
+}
+
+/** Whole percentages are enough on the board and easier to compare. */
+export function wholePercent(value: number | null | undefined): string {
+    return typeof value === "number" ? `${Math.round(value)}%` : "–";
+}
+
+export function countOf(count: number, total: number, t: (key: string) => string): string {
+    return t("board_count_of").replace("{count}", String(count)).replace("{total}", String(total));
 }

@@ -5,15 +5,12 @@ import path from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import PredictionsDashboard from "@/app/predictions/PredictionsDashboard";
 import {
-    aggregateAccuracy,
-    computeAccuracyOverTime,
     computeConsensusAccuracy,
     computeConsensusConfidenceBuckets,
-    computeResultTypeAccuracy,
-    getModelAccuracySummary,
     loadAccuracyHistory,
     loadConsensusConfidenceBuckets,
     loadPredictionReport,
+    loadSettledPicks,
     summarizeAccuracySkips,
 } from "@/app/util/data/predictionService";
 import { consensusSkipReason, settleConsensusResult, settleSavedResultPicks, type AccuracySkipReason } from "@/app/util/predictions/marketSettlement";
@@ -23,10 +20,12 @@ import type { SofascoreMatch } from "@/types/sofascore";
 import rawPrematchAccuracy from "../scripts/lib/prematch-accuracy.cjs";
 
 jest.mock("@/app/util/i18n/getLocale", () => ({ getServerLocale: async () => "en" }));
-jest.mock("@/app/util/i18n/translations", () => ({ getTranslations: () => (key: string) => key }));
+jest.mock("@/app/util/i18n/translations", () => {
+    const templates: Record<string, string> = { board_count_of: "{count}/{total}", board_day_result: "{correct}/{total}" };
+    return { getTranslations: () => (key: string) => templates[key] ?? key };
+});
 jest.mock("@/app/util/data/dataService", () => ({ buildMatchLookupMaps: () => ({ teamIds: {} }) }));
 jest.mock("@/app/predictions/PredictionsClient", () => ({ children }: { children: unknown }) => children);
-jest.mock("@/app/predictions/ModelComparisonCharts", () => () => null);
 
 interface SharedCase {
     name: string;
@@ -125,8 +124,11 @@ function readSnapshot() {
     process.env.SOFASCORE_DATA_DIR = snapshot;
 }
 
-function readings(dates?: string[]) {
-    return { totals: aggregateAccuracy(dates), overTime: computeAccuracyOverTime(dates) };
+function savedTotals() {
+    const games = loadSettledPicks(6);
+    expect(new Set(games.map(({ date }) => date))).toEqual(new Set([shared.date]));
+    return Object.fromEntries(Object.keys(expectedModels).map((name) => [name, tally(games.map(({ actual, picks }) =>
+        picks[name] && (picks[name] === actual ? "correct" : "incorrect")))]));
 }
 
 beforeAll(() => {
@@ -206,10 +208,10 @@ describe("accuracy of forecasts saved before kickoff", () => {
 
     it("gives the same totals and reasons live, in the snapshot and in the day view", () => {
         readLive();
-        const live = readings();
+        const live = loadSettledPicks(6);
+        expect(savedTotals()).toEqual(expectedModels);
         const day = loadPredictionReport(shared.date) as PredictionReport;
         expect(computeConsensusAccuracy(day.matches)).toEqual(expected);
-        expect(getModelAccuracySummary(day)).toEqual(expectedModels);
         expect(summarizeAccuracySkips(day.matches)).toEqual(expectedSkips);
 
         readSnapshot();
@@ -221,21 +223,7 @@ describe("accuracy of forecasts saved before kickoff", () => {
                 skipped: expectedSkips,
             },
         ]);
-        expect(readings()).toEqual(live);
-        expect(live).toEqual({
-            totals: expectedModels,
-            overTime: [{ date: shared.date, ...perModel((stats) => stats.accuracy_pct) }],
-        });
-    });
-
-    it("reports no accuracy instead of 0% when nothing qualifies", () => {
-        for (const read of [readLive, readSnapshot]) {
-            read();
-            const day = loadPredictionReport(LATE_DAY) as PredictionReport;
-            expect(getModelAccuracySummary(day)).toEqual({});
-            expect(readings([LATE_DAY])).toEqual({ totals: {}, overTime: [] });
-            expect(computeResultTypeAccuracy([LATE_DAY])).toEqual([]);
-        }
+        expect(loadSettledPicks(6)).toEqual(live);
     });
 
     it("shows missing data on the predictions page instead of 0%", async () => {
@@ -247,12 +235,9 @@ describe("accuracy of forecasts saved before kickoff", () => {
         const empty = await page(LATE_DAY);
         expect(empty).toContain("no_settled_forecasts");
         expect(empty).toContain(`accuracy_left_out: ${lateCases.length}`);
-        expect(empty).toMatch(/model_performance \(day\)\|+no_model_records/);
-        expect(empty.split("(all_time)")[0]).not.toMatch(/(^|[^\d.])0(\.0)?%/);
+        expect(empty).not.toMatch(/(^|[^\d.])0(\.0)?%/);
         const settled = await page(shared.date);
         expect(settled).toContain(`${expected.correct}/${expected.total}`);
-        expect(settled).toContain(`${expectedModels.XGBoost.correct}/${expectedModels.XGBoost.total}`);
-        expect(settled).not.toContain("no_model_records");
     });
 
     it("reads the same confidence groups from the days with evaluated picks as from all days", () => {
@@ -270,7 +255,7 @@ describe("accuracy of forecasts saved before kickoff", () => {
         fs.writeFileSync(file, JSON.stringify({ dates: [{ date: shared.date, models: shared.stale_model_accuracy }] }));
         try {
             expect(loadAccuracyHistory()).toBeNull();
-            expect(aggregateAccuracy()).toEqual(expectedModels);
+            expect(savedTotals()).toEqual(expectedModels);
         } finally {
             fs.writeFileSync(file, current);
         }

@@ -18,9 +18,10 @@ import { kickoffTime } from "@/app/util/predictions/kickoff";
 import { settleSavedResultPicks } from "@/app/util/predictions/marketSettlement";
 import type { MatchResult, ModelPrediction, PredictionMatch } from "@/types/predictions";
 import {
-    bucketRange, contestedRows, formatPercent, matchesFilter, similarPicks, sortRows, strongRows, toBoardRow,
+    bucketRange, contestedRows, countOf, matchesFilter, pickLevel, similarPicks, sortRows, strongRows, toBoardRow, wholePercent,
     type BoardFilter, type BoardRow, type BoardSort,
 } from "./predictionBoard";
+import DayChart from "./DayChart";
 import s from "./Predictions.module.css";
 
 type Translate = (key: string) => string;
@@ -45,10 +46,10 @@ const FILTERS: [BoardFilter, string][] = [
 const SORTS: [BoardSort, string][] = [
     ["kickoff", "sort_kickoff"], ["confidence", "sort_confidence"], ["agreement", "sort_agreement"], ["drawProbability", "sort_draw_probability"],
 ];
-const HIGHLIGHTS = 5;
+const HIGHLIGHTS = 4;
+const PHONE_HIGHLIGHTS = 3;
 const FIRST_ROWS = 10;
 
-const whole = (value: number | null) => value === null ? "–" : `${Math.round(value)}%`;
 const symbol = (pick: MatchResult | null) => OUTCOMES.find(([outcome]) => outcome === pick)?.[1] ?? "–";
 
 export function SavedPickResult({ saved, prediction, t }: {
@@ -64,14 +65,18 @@ export function SavedPickResult({ saved, prediction, t }: {
     </span>;
 }
 
-export function PickCells({ row, t }: { row: BoardRow; t: Translate }) {
-    if (!row.pick) return <span className={s.noForecast}>{t("no_forecast")}</span>;
-    return <span className={s.cells}>{OUTCOMES.map(([outcome, label]) =>
-        <span key={outcome} data-picked={outcome === row.pick || undefined}>
-            <small>{label}</small>{outcome === row.pick && <span className={s.hidden}> ({t("board_pick")}) </span>}
-            <b>{whole(row.probabilities[outcome])}</b>
-        </span>)}
-    </span>;
+/** The chances of the home win, the draw and the away win as one bar with the numbers inside. */
+export function ChanceBar({ probabilities, pick, level, t }: {
+    probabilities: Partial<Record<MatchResult, number | null>>; pick: string | null; level?: "strong" | "contested"; t: Translate;
+}) {
+    if (!pick) return <span className={s.noForecast}>{t("no_forecast")}</span>;
+    return <span className={s.bar} data-level={level}>{OUTCOMES.map(([outcome, , label]) => {
+        const picked = outcome === pick;
+        return <span key={outcome} data-picked={picked || undefined} style={{ flexGrow: probabilities[outcome] ?? 0 }}>
+            <span className={s.hidden}>{t(label)}: </span>{wholePercent(probabilities[outcome])}
+            {picked && <span className={s.hidden}> ({t("board_pick")})</span>}
+        </span>;
+    })}</span>;
 }
 
 export function RowTags({ row, t }: { row: BoardRow; t: Translate }) {
@@ -81,23 +86,19 @@ export function RowTags({ row, t }: { row: BoardRow; t: Translate }) {
         </span>}
         {row.unconfirmed && <span className={s.tag}>{t("unconfirmed_forecast")}</span>}
         {row.drawWatch && <span className={s.tag} data-tone="warn">{t("draw_watch")}</span>}
-        {row.drawByRule && !row.drawWatch && <span className={s.tag} data-tone="warn">{t("board_draw_rule_tag")}</span>}
+        {row.drawByRule && !row.drawWatch && !row.settled && <span className={s.tag} data-tone="warn">{t("board_draw_rule_tag")}</span>}
     </>;
 }
 
-function ProbabilityBar({ row }: { row: BoardRow }) {
-    return <>
-        <span className={s.split} aria-hidden="true">{OUTCOMES.map(([outcome]) =>
-            <i key={outcome} data-picked={outcome === row.pick || undefined} style={{ flexGrow: row.probabilities[outcome] ?? 0 }} />)}
-        </span>
-        <span className={s.splitValues}>{OUTCOMES.map(([outcome, label]) =>
-            <span key={outcome} data-picked={outcome === row.pick || undefined}>{label} · {whole(row.probabilities[outcome])}</span>)}
-        </span>
-    </>;
+function Agreement({ row: { agreement, settled }, t }: { row: BoardRow; t: Translate }) {
+    if (!agreement) return null;
+    return <span className={s.agreement} data-low={agreement.count * 2 <= agreement.total || undefined} data-settled={settled ? true : undefined}>
+        {countOf(agreement.count, agreement.total, t)}<span> {t("board_models")}</span>
+    </span>;
 }
 
-export function MatchDetails({ row, buckets, href, locale, t }: {
-    row: BoardRow; buckets: ConsensusConfidenceBucketRow[]; href: string | null; locale: string; t: Translate;
+export function MatchDetails({ row, buckets, href, t }: {
+    row: BoardRow; buckets: ConsensusConfidenceBucketRow[]; href: string | null; t: Translate;
 }) {
     const models = Object.entries(row.match.predictions).filter(([name]) => name !== "consensus") as [string, ModelPrediction][];
     const saved = settleSavedResultPicks(row.match);
@@ -113,28 +114,18 @@ export function MatchDetails({ row, buckets, href, locale, t }: {
         {row.drawByRule && <p className={s.muted}>{t("board_draw_rule")}</p>}
         {row.unconfirmed && <p className={s.muted}>{t("board_unconfirmed_note")}</p>}
         {row.result.isFinished && !row.unconfirmed && models.length > 0 && !judged && <p className={s.muted}>{t("board_models_unsaved")}</p>}
-        {models.length > 0 && <table className={s.models}>
-            <thead><tr>
-                <th scope="col">{t("model")}</th>
-                {OUTCOMES.map(([outcome, label]) => <th key={outcome} scope="col">{label}</th>)}
-                {judged && <th scope="col">{t("result")}</th>}
-            </tr></thead>
-            <tbody>{models.map(([name, model]) => {
-                const scale = getProbabilityScale(model.probabilities);
-                return <tr key={name}>
-                    <th scope="row">{name}</th>
-                    {OUTCOMES.map(([outcome]) => {
-                        const value = model.probabilities?.[outcome];
-                        const picked = model.prediction === outcome;
-                        return <td key={outcome} data-picked={picked || undefined}>
-                            {typeof value === "number" ? formatPercent(value * scale, locale) : "–"}
-                            {picked && <span className={s.hidden}> ({t("board_pick")})</span>}
-                        </td>;
-                    })}
-                    {judged && <td><SavedPickResult saved={saved[name]} prediction={model.prediction} t={t} /></td>}
-                </tr>;
-            })}</tbody>
-        </table>}
+        {models.length > 0 && <ul className={s.models}>{models.map(([name, model]) => {
+            const scale = getProbabilityScale(model.probabilities);
+            const probabilities = Object.fromEntries(OUTCOMES.map(([outcome]) => {
+                const value = model.probabilities?.[outcome];
+                return [outcome, typeof value === "number" ? value * scale : null];
+            }));
+            return <li key={name}>
+                <span>{name}</span>
+                <ChanceBar probabilities={probabilities} pick={model.prediction} t={t} />
+                {judged && <SavedPickResult saved={saved[name]} prediction={model.prediction} t={t} />}
+            </li>;
+        })}</ul>}
         {href && <Link className={s.matchLink} href={href} prefetch={false}>{t("board_open_match")}<ChevronRightIcon aria-hidden="true" /></Link>}
     </>;
 }
@@ -164,6 +155,9 @@ export default function PredictionsClient({ matches, leagues, teamIds, date, dat
     const contested = contestedRows(leagueRows);
     const shortened = filter === "all" && !showAll && list.length > FIRST_ROWS + 2;
     const activeControls = [activeLeague !== "all", filter !== "all", sort !== "kickoff"].filter(Boolean).length;
+    const finishedCount = rows.filter(row => row.result.isFinished).length;
+    const mixedDay = finishedCount > 0 && finishedCount < rows.length;
+    const visibleFilters = FILTERS.filter(([key]) => mixedDay || key === filter || (key !== "finished" && key !== "upcoming"));
     const index = dates.indexOf(date);
     const dayFormat = new Intl.DateTimeFormat(locale === "pl" ? "pl-PL" : "en-GB", {
         weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC",
@@ -180,7 +174,7 @@ export default function PredictionsClient({ matches, leagues, teamIds, date, dat
         onClick: () => setExpanded(expanded === key ? null : key),
     });
     const details = (key: string, row: BoardRow) => expanded === key && <div id={`prediction-${key}`} className={s.details}>
-        <MatchDetails row={row} buckets={buckets} locale={locale} t={t}
+        <MatchDetails row={row} buckets={buckets} t={t}
             href={row.match.event_id ? `/match/${row.match.event_id}?date=${date}` : null} />
     </div>;
 
@@ -190,9 +184,9 @@ export default function PredictionsClient({ matches, leagues, teamIds, date, dat
         return displayStatus === "inprogress" ? t("live") : displayStatus === "postponed" || displayStatus === "canceled" ? t(displayStatus) : null;
     };
 
-    function team(name: string, goals: number | null) {
+    function side(name: string, goals: number | null, picked: boolean, away = false) {
         const label = teamLabel(name, t);
-        return <span className={s.team}>
+        return <span className={s.side} data-away={away || undefined} data-picked={picked || undefined}>
             {teamIds[name] ? <TeamLogo teamId={teamIds[name]} size={18} alt="" /> :
                 <span aria-hidden="true" className={s.badge}>{label.split(/\s+/).slice(0, 2).map(part => part[0]).join("")}</span>}
             <span className={s.name}><TeamName label={label} wide /></span>
@@ -200,36 +194,50 @@ export default function PredictionsClient({ matches, leagues, teamIds, date, dat
         </span>;
     }
 
-    function highlight(area: string, row: BoardRow) {
+    /** Opens the match in the list below the chart. */
+    function openInList(row: BoardRow) {
+        const key = `list-${row.match.id}`;
+        setShowAll(true);
+        setExpanded(key);
+        requestAnimationFrame(() => {
+            const button = document.getElementById(key);
+            button?.focus({ preventScroll: true });
+            button?.scrollIntoView({ block: "center" });
+        });
+    }
+
+    function highlight(area: "strong" | "contested", row: BoardRow) {
         const key = `${area}-${row.match.id}`;
-        const { match, result: { regularScore } } = row;
+        const { match, pick, result: { regularScore } } = row;
+        const team = (name: string, picked: boolean) =>
+            <span data-picked={picked || undefined}><TeamName label={teamLabel(name, t)} wide /></span>;
         return <li key={key}>
             <button className={s.highlight} {...toggleProps(key)}>
+                {area === "strong" ? <b className={s.percent}>{wholePercent(row.confidence)}</b> : <span className={s.muted}>{kickoffTime(match)}</span>}
                 <span className={s.pair}>
-                    <span data-picked={row.pick === "HOME" || undefined}>{teamLabel(match.home_team, t)}</span>
-                    {regularScore ? <b> {regularScore.home}:{regularScore.away} </b> : " – "}
-                    <span data-picked={row.pick === "AWAY" || undefined}>{teamLabel(match.away_team, t)}</span>
+                    {team(match.home_team, pick === "HOME")} {regularScore ? <b>{regularScore.home}:{regularScore.away}</b> : "–"} {team(match.away_team, pick === "AWAY")}
                 </span>
-                <span className={s.big}>{whole(row.confidence)}</span>
-                <span className={s.meta}>
-                    <b>{symbol(row.pick)} · {t(OUTCOMES.find(([outcome]) => outcome === row.pick)?.[2] ?? "no_forecast")}</b>
-                    <span>{kickoffTime(match)} · {leagueName(row)}</span>
-                    {row.agreement && <span>{row.agreement.count}/{row.agreement.total} {t("board_models")}</span>}
-                    <RowTags row={row} t={t} />
+                <span className={s.verdict}>
+                    {area === "strong" && !row.settled && <span className={s.muted}>{kickoffTime(match)}</span>}
+                    {area === "contested" && !row.drawWatch && !row.settled && <Agreement row={row} t={t} />}
+                    {row.settled
+                        ? <span className={row.settled === "correct" ? s.good : s.bad} role="img" aria-label={t(row.settled)}>{row.settled === "correct" ? "✓" : "✗"}</span>
+                        : <RowTags row={{ ...row, drawByRule: false, unconfirmed: false }} t={t} />}
                 </span>
-                <ProbabilityBar row={row} />
             </button>
             {details(key, row)}
         </li>;
     }
 
     function highlights(area: "strong" | "contested", title: string, items: BoardRow[], empty: string, more: BoardFilter) {
-        return <section className={s.panel} aria-labelledby={`board-${area}`}>
-            <header><h2 id={`board-${area}`}>{t(title)}</h2>{items.length > 0 && <span className={s.count}>{items.length}</span>}</header>
+        return <section aria-labelledby={`board-${area}`} data-area={area}>
+            <header>
+                <h3 id={`board-${area}`}>{t(title)}</h3>
+                {items.length > PHONE_HIGHLIGHTS && <button type="button" className={s.more} data-phone={items.length <= HIGHLIGHTS || undefined} onClick={() => choose(more)}>
+                    {t("board_all")} ({items.length})
+                </button>}
+            </header>
             {items.length ? <ul>{items.slice(0, HIGHLIGHTS).map(row => highlight(area, row))}</ul> : <p className={s.empty}>{t(empty)}</p>}
-            {items.length > HIGHLIGHTS && <button type="button" className={s.more} onClick={() => choose(more)}>
-                {t("board_show_all")} ({items.length})
-            </button>}
         </section>;
     }
 
@@ -256,7 +264,7 @@ export default function PredictionsClient({ matches, leagues, teamIds, date, dat
             <AdjustmentsHorizontalIcon aria-hidden="true" />{t("board_controls")}{activeControls > 0 && ` (${activeControls})`}
         </button>
         <div id="prediction-controls" className={s.controls} data-open={controlsOpen || undefined}>
-            <div className={s.tabs} role="group" aria-label={t("filter_label")}>{FILTERS.map(([key, label]) =>
+            <div className={s.tabs} role="group" aria-label={t("filter_label")}>{visibleFilters.map(([key, label]) =>
                 <button key={key} type="button" aria-pressed={filter === key} onClick={() => choose(key)}>
                     {key === "favorites" && <StarIcon aria-hidden="true" />}{t(label)}
                     <small>{leagueRows.filter(row => matchesFilter(row, key, isFavorite)).length}</small>
@@ -274,48 +282,56 @@ export default function PredictionsClient({ matches, leagues, teamIds, date, dat
             </div>
         </div>
 
-        {filter === "all" && <div className={s.questions}>
-            {highlights("strong", "board_strong_title", strong, "board_strong_empty", "highConfidence")}
-            {highlights("contested", "board_contested_title", contested, "board_contested_empty", "contested")}
-            <section className={s.panel} aria-labelledby="board-trust">
-                <header><h2 id="board-trust">{t("board_trust_title")}</h2></header>
-                {children}
-            </section>
-        </div>}
+        <div className={s.main}>
+            {filter === "all" && <div className={s.questions}>
+                <section className={s.panel} aria-labelledby="board-day">
+                    <header><h2 id="board-day">{t("board_day_title")}</h2><span className={s.count}>{leagueRows.filter(row => row.pick).length}</span></header>
+                    <DayChart rows={leagueRows} onOpen={openInList} t={t} />
+                    <div className={s.ends}>
+                        {highlights("contested", "board_contested_title", contested, "board_contested_empty", "contested")}
+                        {highlights("strong", "board_strong_title", strong, "board_strong_empty", "highConfidence")}
+                    </div>
+                </section>
+                <section className={s.panel} aria-labelledby="board-trust">
+                    <header><h2 id="board-trust">{t("board_trust_title")}</h2></header>
+                    {children}
+                </section>
+            </div>}
 
-        <section className={s.panel} aria-labelledby="board-list">
-            <header>
-                <h2 id="board-list">{t(FILTERS.find(([key]) => key === filter)![1])}</h2>
-                <span className={s.count}>{list.length}</span>
-                {list.length > 0 && <span className={s.columns} aria-hidden="true"><span>1</span><span>X</span><span>2</span></span>}
-            </header>
-            {list.length === 0 && <p className={s.empty}>{t(filter === "favorites" ? "board_favorites_empty" : "no_matches_after_filters")}</p>}
-            <ul>{(shortened ? list.slice(0, FIRST_ROWS) : list).map(row => {
-                const key = `list-${row.match.id}`;
-                const { regularScore, penaltyScore } = row.result;
-                return <li key={key}>
-                    <button className={s.row} {...toggleProps(key)}>
-                        <span className={s.time}>{kickoffTime(row.match)}{status(row) && <small>{status(row)}</small>}</span>
-                        <span className={s.teams}>{team(row.match.home_team, regularScore?.home ?? null)}{team(row.match.away_team, regularScore?.away ?? null)}</span>
-                        <span className={s.meta}>
-                            <span>{leagueName(row)}</span>
-                            {row.agreement && <span className={s.agreementNote}>{row.agreement.count}/{row.agreement.total} {t("board_models")}</span>}
-                            {penaltyScore && <span>{t("penalties")} {penaltyScore.home}:{penaltyScore.away}</span>}
-                            <RowTags row={row} t={t} />
-                        </span>
-                        <PickCells row={row} t={t} />
-                        <span className={s.agreement}>{row.agreement && <>
-                            <span className={s.hidden}>{t("agreement")}: </span><b>{row.agreement.count}/{row.agreement.total}</b>
-                            <span className={s.ticks} aria-hidden="true">{Array.from({ length: row.agreement.total }, (_, i) =>
-                                <i key={i} data-on={i < row.agreement!.count || undefined} />)}</span>
-                        </>}</span>
-                        <ChevronRightIcon className={s.chevron} aria-hidden="true" />
-                    </button>
-                    {details(key, row)}
-                </li>;
-            })}</ul>
-            {shortened && <button type="button" className={s.more} onClick={() => setShowAll(true)}>{t("board_show_all")} ({list.length})</button>}
-        </section>
+            <section className={s.panel} aria-labelledby="board-list">
+                <header>
+                    <h2 id="board-list">{t(FILTERS.find(([key]) => key === filter)![1])}</h2>
+                    <span className={s.count}>{list.length}</span>
+                    {list.length > 0 && <p className={s.legend}>{["strong", "contested"].map(level =>
+                        <span key={level}><i className={s.sample} data-level={level} />{t(`board_key_${level}`)}</span>)}</p>}
+                </header>
+                {list.length > 0 && <div className={s.columns} aria-hidden="true">
+                    {["time", "league", "home", "chances", "away", "models"].map(key => <span key={key}>{t(`board_col_${key}`)}</span>)}
+                </div>}
+                {list.length === 0 && <p className={s.empty}>{t(filter === "favorites" ? "board_favorites_empty" : "no_matches_after_filters")}</p>}
+                <ul>{(shortened ? list.slice(0, FIRST_ROWS) : list).map(row => {
+                    const key = `list-${row.match.id}`;
+                    const { regularScore, penaltyScore } = row.result;
+                    return <li key={key}>
+                        <button id={key} className={s.row} {...toggleProps(key)}>
+                            {side(row.match.home_team, regularScore?.home ?? null, row.pick === "HOME")}
+                            {side(row.match.away_team, regularScore?.away ?? null, row.pick === "AWAY", true)}
+                            <ChanceBar probabilities={row.probabilities} pick={row.pick} level={pickLevel(row)} t={t} />
+                            <span className={s.meta}>
+                                <span className={s.time}>{kickoffTime(row.match)}{status(row) && <small data-done={row.result.isFinished || undefined}>{status(row)}</small>}</span>
+                                <span className={s.league}>{leagueName(row)}
+                                    {penaltyScore && <small>{t("penalties")} {penaltyScore.home}:{penaltyScore.away}</small>}
+                                </span>
+                                <span className={s.verdict}><Agreement row={row} t={t} /><RowTags row={row} t={t} /></span>
+                            </span>
+                            <ChevronRightIcon className={s.chevron} aria-hidden="true" />
+                        </button>
+                        {details(key, row)}
+                    </li>;
+                })}</ul>
+                {shortened && <button type="button" className={s.more} onClick={() => setShowAll(true)}>{t("board_show_all")} ({list.length})</button>}
+            </section>
+        </div>
 
         <dialog ref={help} className={s.dialog} aria-labelledby="board-help" onClick={event => { if (event.target === help.current) help.current.close(); }}>
             <div>

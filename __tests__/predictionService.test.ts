@@ -1,13 +1,10 @@
 jest.mock("fs");
 import fs from "fs";
 import {
-    aggregateAccuracy,
-    computeAccuracyOverTime,
     computeCompetitionReliability,
     computeConsensusAccuracy,
     computeConsensusConfidenceBuckets,
     findPlayerLineups,
-    computeResultTypeAccuracy,
     getMatchPrediction,
     loadMatchEventSnapshot,
     loadMatchLineupSnapshot,
@@ -109,13 +106,6 @@ function report(date: string, accuracy: Record<string, ModelAccuracy>, matches: 
     };
 }
 
-function settledMatches(correct: number, total: number): Array<{ actual: MatchResult; predictions: Record<string, string> }> {
-    return Array.from({ length: total }, (_, index) => ({
-        actual: "HOME" as MatchResult,
-        predictions: { consensus: index < correct ? "HOME" : "AWAY", LightGBM: "HOME" },
-    }));
-}
-
 beforeEach(() => {
     jest.resetAllMocks();
     mockedFs.existsSync.mockReturnValue(true);
@@ -136,123 +126,6 @@ describe("frozen report boundary", () => {
 
         expect(loadPredictionReport("2099-01-01")).toBeNull();
         expect(mockedFs.readFileSync).not.toHaveBeenCalled();
-    });
-});
-
-describe("aggregateAccuracy", () => {
-    it("sums correct/incorrect/total across dates and recomputes pct", () => {
-        const r1 = report("2025-01-01", {
-            LightGBM: { correct: 5, incorrect: 5, total: 10, accuracy_pct: 50 },
-        }, settledMatches(5, 10));
-        const r2 = report("2025-01-02", {
-            LightGBM: { correct: 8, incorrect: 2, total: 10, accuracy_pct: 80 },
-        }, settledMatches(8, 10));
-        mockedFs.readFileSync.mockImplementation((fp: unknown) => {
-            const s = String(fp);
-            if (s.includes("2025-01-01")) return JSON.stringify(r1);
-            if (s.includes("2025-01-02")) return JSON.stringify(r2);
-            throw new Error("unknown " + s);
-        });
-
-        const result = aggregateAccuracy(["2025-01-01", "2025-01-02"]);
-        expect(result.consensus.correct).toBe(13);
-        expect(result.consensus.incorrect).toBe(7);
-        expect(result.consensus.total).toBe(20);
-        expect(result.consensus.accuracy_pct).toBe(65);
-    });
-
-    it("ignores dates with no report", () => {
-        mockedFs.readFileSync.mockImplementation(() => {
-            const error = new Error("not found") as NodeJS.ErrnoException;
-            error.code = "ENOENT";
-            throw error;
-        });
-        const result = aggregateAccuracy(["2025-01-01"]);
-        expect(Object.keys(result)).toHaveLength(0);
-    });
-
-    it("uses compact accuracy history for all-time totals when dates are omitted", () => {
-        mockedFs.readFileSync.mockImplementation((fp: unknown) => {
-            const s = String(fp);
-            if (s.includes("accuracy_history.json")) {
-                return JSON.stringify({
-                    schema_version: 2,
-                    dates: [
-                        { date: "2025-01-01", models: { consensus: { correct: 5, incorrect: 5, total: 10 } } },
-                        { date: "2025-01-02", models: { consensus: { correct: 10, incorrect: 0, total: 10 } } },
-                    ],
-                });
-            }
-            throw new Error("reports should not be read");
-        });
-
-        const result = aggregateAccuracy();
-        expect(result.consensus).toMatchObject({
-            correct: 15,
-            incorrect: 5,
-            total: 20,
-            accuracy_pct: 75,
-        });
-    });
-});
-
-describe("computeAccuracyOverTime", () => {
-    it("returns cumulative accuracy per model per date", () => {
-        const r1 = report("2025-01-01", {
-            LightGBM: { correct: 5, incorrect: 5, total: 10, accuracy_pct: 50 },
-        }, settledMatches(5, 10));
-        const r2 = report("2025-01-02", {
-            LightGBM: { correct: 10, incorrect: 0, total: 10, accuracy_pct: 100 },
-        }, settledMatches(10, 10));
-        mockedFs.readFileSync.mockImplementation((fp: unknown) => {
-            const s = String(fp);
-            if (s.includes("2025-01-01")) return JSON.stringify(r1);
-            if (s.includes("2025-01-02")) return JSON.stringify(r2);
-            throw new Error("unknown");
-        });
-
-        const result = computeAccuracyOverTime(["2025-01-01", "2025-01-02"]);
-        expect(result).toHaveLength(2);
-        expect(result[0]).toMatchObject({ date: "2025-01-01", consensus: 50 });
-        expect(result[1]).toMatchObject({ date: "2025-01-02", consensus: 75 });
-    });
-
-    it("uses compact accuracy history when dates are omitted", () => {
-        mockedFs.readFileSync.mockImplementation((fp: unknown) => {
-            const s = String(fp);
-            if (s.includes("accuracy_history.json")) {
-                return JSON.stringify({
-                    schema_version: 2,
-                    dates: [
-                        { date: "2025-01-01", models: { consensus: { correct: 5, incorrect: 5, total: 10 } } },
-                        { date: "2025-01-02", models: { consensus: { correct: 10, incorrect: 0, total: 10 } } },
-                    ],
-                });
-            }
-            throw new Error("reports should not be read");
-        });
-
-        const result = computeAccuracyOverTime();
-        expect(result).toHaveLength(2);
-        expect(result[0]).toMatchObject({ date: "2025-01-01", consensus: 50 });
-        expect(result[1]).toMatchObject({ date: "2025-01-02", consensus: 75 });
-    });
-});
-
-describe("computeResultTypeAccuracy", () => {
-    it("breaks down the saved picks per actual result and leaves an empty class without a percentage", () => {
-        const r1 = report("2025-01-01", {}, [
-            { actual: "HOME", predictions: { consensus: "HOME", LightGBM: "HOME" }, saved: { LightGBM: "AWAY" } },
-            { actual: "HOME", predictions: { consensus: "DRAW", LightGBM: "HOME" }, saved: { LightGBM: "HOME" } },
-            { actual: "DRAW", predictions: { consensus: "HOME", LightGBM: "HOME" } },
-            { actual: "AWAY", predictions: { LightGBM: "AWAY" } },
-        ]);
-        mockedFs.readFileSync.mockReturnValue(JSON.stringify(r1));
-
-        expect(computeResultTypeAccuracy(["2025-01-01"])).toEqual([
-            { model: "LightGBM", HOME: 50, DRAW: null, AWAY: null },
-            { model: "consensus", HOME: 50, DRAW: 0, AWAY: null },
-        ]);
     });
 });
 
