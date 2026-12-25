@@ -1,6 +1,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import TeamLogo from "@/app/components/common/TeamLogo";
+import { teamLabel } from "@/app/util/i18n/teamLabel";
 import { resolveSofascoreMatchResult, type ResolvedMatchResult } from "@/app/util/predictions/matchResult";
 import {
     candidatePairForLoserPlaceholder,
@@ -147,9 +148,9 @@ function candidatePairSides(candidatePair: WorldCupSlotCandidatePair, outcome: C
 
 function displaySideName(side: Side, candidatePair: WorldCupSlotCandidatePair | null, t: (key: string) => string, outcome: CandidateOutcome = "winner", reverseCandidatePair = false): string {
     const candidate = selectedCandidate(candidatePair, outcome);
-    if (candidate) return candidate.teamName;
-    if (candidatePair) return candidatePairSides(candidatePair, outcome, reverseCandidatePair).map((item) => item.teamName).join(" / ");
-    return side.isPlaceholder ? t("to_be_decided") : side.teamName;
+    if (candidate) return teamLabel(candidate.teamName, t);
+    if (candidatePair) return candidatePairSides(candidatePair, outcome, reverseCandidatePair).map((item) => teamLabel(item.teamName, t)).join(" / ");
+    return side.isPlaceholder ? t("to_be_decided") : teamLabel(side.teamName, t);
 }
 
 function sameTeam(left: Pick<Side, "teamId" | "teamName">, right: Pick<Side, "teamId" | "teamName">): boolean {
@@ -246,7 +247,7 @@ function TeamCrest({ side, dim, highlight, size = 32, candidatePair = null, cand
             {candidate ? (
                 <TeamLogo
                     teamId={candidate.teamId}
-                    alt={candidate.teamName}
+                    alt=""
                     size={size}
                     className={CREST_IMAGE_CLASS}
                 />
@@ -254,14 +255,14 @@ function TeamCrest({ side, dim, highlight, size = 32, candidatePair = null, cand
                 <span className="flex h-full w-full items-center justify-center -space-x-1">
                     {candidatePairSides(candidatePair, candidateOutcome, reverseCandidatePair).map((item) => (
                         <span key={item.teamId} className="relative flex h-[78%] w-[78%] items-center justify-center overflow-hidden rounded-full bg-gray-950/80">
-                            <TeamLogo teamId={item.teamId} alt={item.teamName} size={size} className={CREST_IMAGE_CLASS} />
+                            <TeamLogo teamId={item.teamId} alt="" size={size} className={CREST_IMAGE_CLASS} />
                         </span>
                     ))}
                 </span>
             ) : validTeamId(side.teamId) && !side.isPlaceholder ? (
                 <TeamLogo
                     teamId={side.teamId}
-                    alt={side.teamName}
+                    alt=""
                     size={size}
                     className={CREST_IMAGE_CLASS}
                 />
@@ -670,7 +671,7 @@ export default function WorldCupBracket({ format, matches, slotByEventId, predic
                         const core = (
                             <div className="flex h-full w-full flex-col items-center justify-center gap-1 rounded-full border border-amber-400/50 bg-gradient-to-b from-amber-300/25 to-amber-500/10 p-2 text-center shadow-xl backdrop-blur-sm">
                                 {champion && validTeamId(champion.teamId) ? (
-                                    <TeamLogo teamId={champion.teamId} alt={champion.teamName} size={44} className="h-[46%] w-[46%] object-contain" />
+                                    <TeamLogo teamId={champion.teamId} alt="" size={44} className="h-[46%] w-[46%] object-contain" />
                                 ) : (
                                     <>
                                         <Image

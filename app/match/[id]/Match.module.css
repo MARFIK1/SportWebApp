@@ -45,7 +45,7 @@
 .path { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 0 16px; color: var(--on-turf-muted); font-size: 13px; }
 .path a { display: inline-flex; align-items: center; min-height: 36px; white-space: pre; }
 
-.versus { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: start; gap: 28px; padding: 10px 0 20px; }
+.versus { display: grid; grid-template-columns: minmax(0, 1fr) fit-content(34%) minmax(0, 1fr); align-items: start; gap: 28px; padding: 10px 0 20px; }
 .team { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 6px 14px; }
 .team[data-side="away"] { grid-template-columns: minmax(0, 1fr) auto; text-align: right; }
 .team[data-side="away"] .teamName { order: -1; }
@@ -64,7 +64,7 @@
 .star[aria-pressed="true"] { color: var(--gold); }
 .score { color: var(--on-turf-muted); font-size: 13px; line-height: 1.35; text-align: center; }
 .score b { display: block; margin-bottom: 6px; color: var(--on-turf); font-size: clamp(38px, 6.4vw, 76px); font-weight: 800; letter-spacing: -.05em; line-height: .95; white-space: nowrap; }
-.score span { display: block; }
+.score span { display: block; text-wrap: balance; }
 
 .call { display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: 8px 20px; margin-bottom: 12px; }
 .call h2 { font-size: clamp(19px, 2.2vw, 25px); font-weight: 750; letter-spacing: -.02em; line-height: 1.2; }
@@ -178,6 +178,7 @@
 .lineups a > span { display: block; }
 .benches { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 56px; margin-top: 14px; font-size: 14px; }
 .benches h3 { margin: 0; }
+.formation { white-space: nowrap; }
 .benches p { color: var(--muted); }
 .benches ul { display: flex; flex-wrap: wrap; gap: 0 18px; }
 .benches li > * { display: inline-flex; align-items: center; gap: 5px; min-height: 30px; }

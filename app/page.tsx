@@ -1,11 +1,11 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { listReportDates, loadPredictionReport } from "./util/data/predictionService";
+import { competitionName } from "./util/league/competitionName";
 import { getCompetitionDisplayGroup, resolveCompetitionByDataPath, type Competition } from "./util/league/leagueRegistry";
 import { buildMatchLookupMaps, findMatchInCompetitions } from "./util/data/dataService";
 import MatchdayPreview from "./components/home/MatchdayPreview";
-import { getServerLocale } from "./util/i18n/getLocale";
-import { getTranslations } from "./util/i18n/translations";
+import { getServerT } from "./util/i18n/getLocale";
 import { expandYmdDateRange, isWithinAppDataCutoff, normalizeReportDate, todayYmd } from "./util/data/dateUtils";
 import type { PredictionMatch } from "@/types/predictions";
 import { formatScorePair, resolveSofascoreMatchResult } from "./util/predictions/matchResult";
@@ -104,9 +104,9 @@ export default async function Home({ searchParams }: PageProps) {
     if (requestedDate && requestedDate !== selectedDate) redirect(`/?date=${selectedDate}&view=${view}${favoritesOnly ? "&favorites=1" : ""}`);
 
     const report = selectedDate && dates.includes(selectedDate) ? loadPredictionReport(selectedDate) : null;
+    const t = await getServerT();
 
     if (!selectedDate || datePickerDates.length === 0) {
-        const t = getTranslations(await getServerLocale());
         return (
             <div className="flex flex-col items-center justify-center min-h-[60vh] text-gray-500 dark:text-gray-400">
                 <p className="text-xl">{t("no_data")}</p>
@@ -138,7 +138,7 @@ export default async function Home({ searchParams }: PageProps) {
 
         return {
             dataPath,
-            leagueName: comp?.name ?? dataPath,
+            leagueName: comp ? competitionName(comp, t) : dataPath,
             slug: comp?.slug ?? dataPath,
             priority,
             sectionGroup,

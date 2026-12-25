@@ -3,9 +3,12 @@
 import Link from "next/link";
 import { useRef } from "react";
 import { useLanguage } from "@/app/components/common/LanguageProvider";
+import PhoneText from "@/app/components/common/PhoneText";
 import TeamLogo from "@/app/components/common/TeamLogo";
+import TeamName from "@/app/components/common/TeamName";
 import { shortDay } from "@/app/league/[slug]/leagueDisplay";
-import { competitionName } from "@/app/util/league/competitionName";
+import { teamLabel } from "@/app/util/i18n/teamLabel";
+import { competitionName, competitionShortName } from "@/app/util/league/competitionName";
 import { ResultLetter } from "./TeamSummary";
 import type { TeamGame, TeamView } from "./teamView";
 import s from "./Team.module.css";
@@ -13,22 +16,22 @@ import s from "./Team.module.css";
 const FIRST_RESULTS = 9;
 
 /** The result with both teams, such as "Arsenal 2:4 Real Madrid". */
-export function gameTitle({ home, away, score }: TeamGame): string {
-    return `${home.name} ${score?.home}:${score?.away} ${away.name}`;
+export function gameTitle({ home, away, score }: TeamGame, t: (key: string) => string): string {
+    return `${teamLabel(home.name, t)} ${score?.home}:${score?.away} ${teamLabel(away.name, t)}`;
 }
 
 function GameRow({ game, teamId, today }: { game: TeamGame; teamId: number; today: string }) {
     const { t, locale } = useLanguage();
     const { judged, penalties } = game;
-    const picked = judged && (judged.outcome === "DRAW" ? t("match_drawn") : judged.outcome === "HOME" ? game.home.name : game.away.name);
+    const picked = judged && (judged.outcome === "DRAW" ? t("match_drawn") : teamLabel(game[judged.outcome === "HOME" ? "home" : "away"].name, t));
     return <>
         <span className={s.when}>
             <time dateTime={game.day}>{shortDay(game.day, locale, { today })}</time>
-            <small>{competitionName(game.competition, t)}</small>
+            <small><PhoneText full={competitionName(game.competition, t)} short={competitionShortName(game.competition, t)} /></small>
         </span>
         <span className={s.sides}>{(["home", "away"] as const).map((side) => <span key={side} data-own={game[side].id === teamId || undefined}>
             <TeamLogo teamId={game[side].id ?? 0} alt="" size={18} className={s.crest} />
-            <span>{game[side].name}</span>
+            <span><TeamName label={teamLabel(game[side].name, t)} /></span>
             <b>{game.score?.[side]}</b>
         </span>)}</span>
         <span className={s.pick}>
@@ -82,7 +85,7 @@ export default function TeamGames({ view, today, shownLineup, onLineup, more, on
         {(more || !folds) && noResult.length > 0 && <p className={s.note}>
             {t("team_no_result")}: {noResult.map((game, index) => <span key={game.id}>
                 {index > 0 && ", "}
-                <Link href={`/match/${game.id}?date=${game.day}`} prefetch={false}>{game.home.name} – {game.away.name}</Link>
+                <Link href={`/match/${game.id}?date=${game.day}`} prefetch={false}>{teamLabel(game.home.name, t)} – {teamLabel(game.away.name, t)}</Link>
                 {" "}({[shortDay(game.day, locale, { today }), game.noteKey && t(game.noteKey).toLowerCase()].filter(Boolean).join(", ")})
             </span>)}.
         </p>}

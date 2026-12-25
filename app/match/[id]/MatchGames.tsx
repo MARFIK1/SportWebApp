@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useState } from "react";
 import { useLanguage } from "@/app/components/common/LanguageProvider";
+import TeamName from "@/app/components/common/TeamName";
+import { teamLabel } from "@/app/util/i18n/teamLabel";
 import type { FormResult } from "./leagueForm";
 import s from "./Match.module.css";
 
@@ -69,9 +71,9 @@ export default function MatchGames({ homeTeam, awayTeam, homeTeamId, awayTeamId,
                 return <li key={game.eventId}>
                     <Link href={`/match/${game.eventId}?date=${day}`} prefetch={false}>
                         <time dateTime={day}>{date.format(new Date(`${day}T00:00:00Z`))}</time>
-                        <span>{game.homeTeam}</span>
+                        <span><TeamName label={teamLabel(game.homeTeam, t)} /></span>
                         <b>{game.homeScore ?? "–"}:{game.awayScore ?? "–"}</b>
-                        <span>{game.awayTeam}{game.penalties && <small> ({t("match_penalties")} {game.penalties.home}:{game.penalties.away})</small>}</span>
+                        <span><TeamName label={teamLabel(game.awayTeam, t)} />{game.penalties && <small> ({t("match_penalties")} {game.penalties.home}:{game.penalties.away})</small>}</span>
                         {list.teamId !== null && <i data-result={result ?? undefined}>
                             {result && <><span aria-hidden="true">{t(LETTERS[result][0])}</span><span className={s.hidden}>{t(LETTERS[result][1])}</span></>}
                         </i>}

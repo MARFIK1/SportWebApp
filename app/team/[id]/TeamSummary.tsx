@@ -7,9 +7,9 @@ import { FORM } from "@/app/league/[slug]/LeagueTable";
 import { dayLabel, shortSeason } from "@/app/league/[slug]/leagueDisplay";
 import type { LeagueTeam } from "@/app/league/[slug]/leagueView";
 import { formatPercent } from "@/app/predictions/predictionBoard";
+import { pickToWin, teamLabel } from "@/app/util/i18n/teamLabel";
 import { competitionName } from "@/app/util/league/competitionName";
 import { OUTCOMES } from "@/app/util/predictions/confidence";
-import { teamLabel } from "@/app/util/predictions/worldCupSlotNames";
 import type { TeamCompetition, TeamGame, TeamView } from "./teamView";
 import s from "./Team.module.css";
 
@@ -67,7 +67,7 @@ function NextTeam({ team, away }: { team: LeagueTeam; away?: boolean }) {
 export function PickText({ game: { home, away, pick } }: { game: TeamGame }) {
     const { t } = useLanguage();
     return pick && <>
-        <b>{pick.outcome !== "DRAW" ? t("match_pick_win").replace("{team}", pick.outcome === "HOME" ? home.name : away.name)
+        <b>{pick.outcome !== "DRAW" ? pickToWin(pick.outcome === "HOME" ? home.name : away.name, t)
             : t(pick.drawByRule ? "league_pick_draw_by_rule" : "match_pick_draw")}</b>
         {pick.agreement && <span> ({t("league_models").replace("{count}", String(pick.agreement.count)).replace("{total}", String(pick.agreement.total))})</span>}
     </>;

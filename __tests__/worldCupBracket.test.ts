@@ -13,6 +13,8 @@ import {
     formatWorldCupSlotCandidatePair,
     resolveWorldCupPredictionMatches,
 } from "@/app/util/predictions/worldCupSlotResolver";
+import { teamLabel } from "@/app/util/i18n/teamLabel";
+import { getTranslations } from "@/app/util/i18n/translations";
 import type { PredictionMatch } from "@/types/predictions";
 import type { SofascoreMatch } from "@/types/sofascore";
 
@@ -287,6 +289,7 @@ describe("World Cup bracket contracts", () => {
 
         expect(pair?.winner).toBeUndefined();
         expect(formatWorldCupSlotCandidatePair(pair!, " / ")).toBe("Colombia / Ghana");
+        expect(formatWorldCupSlotCandidatePair(pair!, " / ", (name) => teamLabel(name, getTranslations("pl")))).toBe("Kolumbia / Ghana");
     });
 
     it("collapses a winner placeholder when the result is only available in the prediction report", () => {

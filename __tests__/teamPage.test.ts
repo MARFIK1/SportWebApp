@@ -191,7 +191,7 @@ describe("lineups of a team", () => {
         const html = render(view(matches, sources));
         const page = text(html);
         expect(page).toContain("|Skład z 8 grudnia|");
-        expect(page).toContain("|T1 2:1 T4|, Premier League, ustawienie 4-3-3|");
+        expect(page).toContain("|T1 2:1 T4|, Premier League, |ustawienie 4-3-3|");
         expect(html.match(/<b data-best="true">/g)).toHaveLength(2);
         expect(page).toContain("|6|Gracz6 (K)|");
         expect(page).toContain("|Kto grał w ostatnich 3 meczach|");
@@ -225,6 +225,18 @@ describe("the team page", () => {
         expect(text(page)).toContain("|T3| jutro|");
         expect(page.match(/aria-current="page"/g)).toHaveLength(1);
         expect(text(page)).toContain("Tabela liczy mecze zapisane w aplikacji, od 1 do 2 na drużynę.");
+    });
+
+    it("names national teams in Polish", () => {
+        const [germany, italy, spain] = ["Germany", "Italy", "Spain"].map((team) => ({ home_team: team, away_team: team }));
+        const page = text(render(view({ "uefa-nations-league": [
+            game(1, "2026-11-14", 1, 2, { home_team: germany.home_team, away_team: italy.away_team }),
+            planned(2, "2026-12-20", 3, 1, { home_team: spain.home_team, away_team: germany.away_team }),
+        ] }, { lineups: { 1: lineup() }, reports: { "2026-12-20": [{ ...judged(2, "2026-12-20", "AWAY", "0-1"), status: "notstarted", actual_score: null }] } })));
+        expect(page).toContain("|Hiszpania|");
+        expect(page).toContain("|Typ: wygrają Niemcy|");
+        expect(page).toContain("|Niemcy 2:1 Włochy|, Liga Narodów, |ustawienie 4-3-3|");
+        expect(page).not.toMatch(/Germany|Italy|Spain/);
     });
 
     it("keeps in the address only what differs from the first view", () => {

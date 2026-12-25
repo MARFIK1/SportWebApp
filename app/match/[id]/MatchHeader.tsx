@@ -5,14 +5,16 @@ import { StarIcon as StarOutline } from "@heroicons/react/24/outline";
 import { StarIcon } from "@heroicons/react/24/solid";
 import { useLanguage } from "@/app/components/common/LanguageProvider";
 import TeamLogo from "@/app/components/common/TeamLogo";
-import { getTeamFavoriteKey, toggleFavoriteValue } from "@/app/util/favorites/favorites";
+import { toggleFavoriteValue } from "@/app/util/favorites/favorites";
 import { useStoredFavorites } from "@/app/util/favorites/useStoredFavorites";
 import type { FormResult } from "./leagueForm";
 import s from "./Match.module.css";
 
 export interface HeaderTeam {
     id: number;
+    /** In the language of the page; the key is the same in every language. */
     name: string;
+    favoriteKey: string;
     /** Teams that can still take this place in the bracket; empty when none is known yet. */
     candidates?: { teamId: number }[];
     /** Results of the last league matches, the oldest first. */
@@ -49,14 +51,11 @@ export default function MatchHeader({ home, away, main, notes }: {
     home: HeaderTeam; away: HeaderTeam; main: string; notes: string[];
 }) {
     const [favorites, setFavorites] = useStoredFavorites();
-    const side = (team: HeaderTeam) => {
-        const key = getTeamFavoriteKey(team.id > 0 ? team.id : null, team.name);
-        return {
-            team,
-            favorite: favorites.teams.includes(key),
-            onFavorite: () => setFavorites(current => ({ ...current, teams: toggleFavoriteValue(current.teams, key) })),
-        };
-    };
+    const side = (team: HeaderTeam) => ({
+        team,
+        favorite: favorites.teams.includes(team.favoriteKey),
+        onFavorite: () => setFavorites(current => ({ ...current, teams: toggleFavoriteValue(current.teams, team.favoriteKey) })),
+    });
     return <header className={s.versus}>
         <h1 className={s.hidden}>{home.name} – {away.name}</h1>
         <Team {...side(home)} />

@@ -8,9 +8,11 @@ import {
 } from "@heroicons/react/24/outline";
 import { useLanguage } from "@/app/components/common/LanguageProvider";
 import TeamLogo from "@/app/components/common/TeamLogo";
+import TeamName from "@/app/components/common/TeamName";
 import type { ConsensusConfidenceBucketRow } from "@/app/util/data/predictionService";
 import { getTeamFavoriteKey } from "@/app/util/favorites/favorites";
 import { useStoredFavorites } from "@/app/util/favorites/useStoredFavorites";
+import { teamLabel } from "@/app/util/i18n/teamLabel";
 import { getProbabilityScale } from "@/app/util/predictions/confidence";
 import { kickoffTime } from "@/app/util/predictions/kickoff";
 import { settleSavedResultPicks } from "@/app/util/predictions/marketSettlement";
@@ -189,10 +191,11 @@ export default function PredictionsClient({ matches, leagues, teamIds, date, dat
     };
 
     function team(name: string, goals: number | null) {
+        const label = teamLabel(name, t);
         return <span className={s.team}>
             {teamIds[name] ? <TeamLogo teamId={teamIds[name]} size={18} alt="" /> :
-                <span aria-hidden="true" className={s.badge}>{name.split(/\s+/).slice(0, 2).map(part => part[0]).join("")}</span>}
-            <span className={s.name}>{name}</span>
+                <span aria-hidden="true" className={s.badge}>{label.split(/\s+/).slice(0, 2).map(part => part[0]).join("")}</span>}
+            <span className={s.name}><TeamName label={label} wide /></span>
             {goals !== null && <b className={s.goals}>{goals}</b>}
         </span>;
     }
@@ -203,9 +206,9 @@ export default function PredictionsClient({ matches, leagues, teamIds, date, dat
         return <li key={key}>
             <button className={s.highlight} {...toggleProps(key)}>
                 <span className={s.pair}>
-                    <span data-picked={row.pick === "HOME" || undefined}>{match.home_team}</span>
+                    <span data-picked={row.pick === "HOME" || undefined}>{teamLabel(match.home_team, t)}</span>
                     {regularScore ? <b> {regularScore.home}:{regularScore.away} </b> : " – "}
-                    <span data-picked={row.pick === "AWAY" || undefined}>{match.away_team}</span>
+                    <span data-picked={row.pick === "AWAY" || undefined}>{teamLabel(match.away_team, t)}</span>
                 </span>
                 <span className={s.big}>{whole(row.confidence)}</span>
                 <span className={s.meta}>

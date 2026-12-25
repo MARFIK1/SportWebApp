@@ -9,6 +9,7 @@ import { shortDay } from "@/app/league/[slug]/leagueDisplay";
 import type { PositionGroup } from "@/app/match/[id]/lineupLayout";
 import { formatRating } from "@/app/team/[id]/TeamLineup";
 import { countText } from "@/app/util/i18n/countText";
+import { teamLabel } from "@/app/util/i18n/teamLabel";
 import { playerImageUrl } from "@/app/util/urls";
 import type { PlayerView } from "./playerView";
 import s from "./Player.module.css";
@@ -31,6 +32,7 @@ function Photo({ id, name }: { id: number; name: string }) {
 export default function PlayerHeader({ view, country }: { view: PlayerView; country: string | null }) {
     const { t, locale } = useLanguage();
     const { team, number, birthDate, age, height, average, games } = view;
+    const teamName = team && teamLabel(team.name, t);
     const position = POSITIONS[view.position];
     const rated = games.filter(({ rating }) => rating !== null).length;
     const role = [position && t(position), number && t("player_number").replace("{number}", number)].filter(Boolean).join(", ");
@@ -43,15 +45,15 @@ export default function PlayerHeader({ view, country }: { view: PlayerView; coun
         country,
     ].filter(Boolean);
     return <>
-        {team && team.id !== null && <Link href={`/team/${team.id}`} prefetch={false} className={s.path}><span aria-hidden="true">‹ </span>{team.name}</Link>}
+        {team && team.id !== null && <Link href={`/team/${team.id}`} prefetch={false} className={s.path}><span aria-hidden="true">‹ </span>{teamName}</Link>}
         <header className={s.player}>
             <Photo id={view.id} name={view.name} />
             <h1>{view.name}</h1>
             <p className={s.club}>
                 {role && <span>{role}{team && ","}</span>}
                 {team && (team.id !== null
-                    ? <Link href={`/team/${team.id}`} prefetch={false}><TeamLogo teamId={team.id} alt="" size={18} loading="eager" className={s.crest} />{team.name}</Link>
-                    : <span>{team.name}</span>)}
+                    ? <Link href={`/team/${team.id}`} prefetch={false}><TeamLogo teamId={team.id} alt="" size={18} loading="eager" className={s.crest} />{teamName}</Link>
+                    : <span>{teamName}</span>)}
             </p>
             {facts.length > 0 && <p className={s.facts}>{facts.map((fact, index) => <Fragment key={index}>{index > 0 && ", "}{fact}</Fragment>)}</p>}
             {average !== null && <p className={s.average}>

@@ -25,17 +25,19 @@ function playoffScore(match: SofascoreMatch, t: (key: string) => string): string
     return t("not_started");
 }
 
-export default function LeagueTableExcerpt({ standings, homeTeamId, awayTeamId, leagueName, leagueSlug, playoffMatches, t }: {
+export default function LeagueTableExcerpt({ standings, homeTeamId, awayTeamId, leagueName, leagueSlug, playoffMatches, locale, t }: {
     standings: StandingRow[];
     homeTeamId: number;
     awayTeamId: number;
     leagueName: string;
     leagueSlug: string;
     playoffMatches: SofascoreMatch[];
+    locale: string;
     t: (key: string) => string;
 }) {
     if (!standings.length) return null;
     const rows = excerptRows(standings, [homeTeamId, awayTeamId]);
+    const date = new Intl.DateTimeFormat(locale, { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "UTC" });
     return <section>
         <h2>{t("match_table")} {leagueName}</h2>
         {rows.some(Boolean) && <table className={s.table}>
@@ -54,7 +56,7 @@ export default function LeagueTableExcerpt({ standings, homeTeamId, awayTeamId, 
             <h3>{t("playoff_context")}</h3>
             <ul className={s.games}>{playoffMatches.map(match => <li key={match.event_id}>
                 <Link href={`/match/${match.event_id}?date=${match.date.slice(0, 10)}`} prefetch={false}>
-                    <time dateTime={match.date.slice(0, 10)}>{match.date.slice(0, 10)}</time>
+                    <time dateTime={match.date.slice(0, 10)}>{date.format(new Date(match.date.slice(0, 10)))}</time>
                     <span>{match.home_team}</span><b>{playoffScore(match, t)}</b><span>{match.away_team}</span>
                 </Link>
             </li>)}</ul>

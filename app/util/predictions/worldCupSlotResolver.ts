@@ -155,9 +155,8 @@ function candidateForSide(match: SofascoreMatch, side: "HOME" | "AWAY"): WorldCu
     return isConcreteWorldCupTeam(teamId, teamName) ? { teamId, teamName } : null;
 }
 
-export function formatWorldCupSlotCandidatePair(pair: WorldCupSlotCandidatePair, separator = "/"): string {
-    if (pair.winner) return pair.winner.teamName;
-    return `${pair.home.teamName}${separator}${pair.away.teamName}`;
+export function formatWorldCupSlotCandidatePair(pair: WorldCupSlotCandidatePair, separator = "/", label = (name: string) => name): string {
+    return (pair.winner ? [pair.winner] : [pair.home, pair.away]).map(({ teamName }) => label(teamName)).join(separator);
 }
 
 export function buildWorldCupSlotCandidatePairs(sourceMatches: SofascoreMatch[], slotByEventId: Map<number, number>, predictionMatches?: PredictionMatch[] | Map<number, PredictionMatch>): Map<number, WorldCupSlotCandidatePair> {

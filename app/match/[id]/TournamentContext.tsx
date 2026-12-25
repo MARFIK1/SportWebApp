@@ -2,8 +2,11 @@ import type { ReactNode } from "react";
 import { ChevronRightIcon } from "@heroicons/react/24/outline";
 import Link from "next/link";
 import TeamLogo from "@/app/components/common/TeamLogo";
+import TeamName from "@/app/components/common/TeamName";
+import { shortDay } from "@/app/league/[slug]/leagueDisplay";
 import { computeStandings, type StandingRow } from "@/app/util/data/dataService";
 import { isInactiveMatchStatus, normalizeMatchStatus } from "@/app/util/data/matchStatus";
+import { teamLabel } from "@/app/util/i18n/teamLabel";
 import { resolveSofascoreMatchResult, type ResolvedMatchResult } from "@/app/util/predictions/matchResult";
 import {
     buildWorldCupSlotCandidatePairs,
@@ -29,6 +32,7 @@ interface TournamentContextProps {
     currentMatch: SofascoreMatch;
     competitionSlug: string;
     predictionMatches?: PredictionMatch[];
+    locale: string;
     t: (key: string) => string;
 }
 
@@ -78,6 +82,7 @@ interface FeaturedKnockoutMatchProps {
     predictionsByEventId: Map<number, PredictionMatch>;
     candidatePairs: Map<number, WorldCupSlotCandidatePair>;
     reverseCandidatePair?: boolean;
+    locale: string;
     t: (key: string) => string;
 }
 
@@ -105,6 +110,7 @@ interface KnockoutSectionProps {
     predictionsByEventId: Map<number, PredictionMatch>;
     format: TournamentFormat;
     rounds: KnockoutRoundWithMatches[];
+    locale: string;
     t: (key: string) => string;
 }
 const PLACEHOLDER_TEAM_RE = /^(?:[12][A-Z]|[GH][12]|[WL]\d+|3[A-Z](?:\/3[A-Z])+)$/;
@@ -211,6 +217,8 @@ function formatGoalDifference(value: number): string {
     return String(value);
 }
 
+const FORM_LETTERS: Record<string, string> = { W: "wins_short", D: "draws_short", L: "losses_short" };
+
 function formStyle(result: string): string {
     if (result === "W") return "bg-emerald-500 text-gray-950";
     if (result === "D") return "bg-gray-400 text-gray-950";
@@ -254,9 +262,9 @@ function candidateResolution(name: string, candidatePairs: Map<number, WorldCupS
 
 function displayTeamName(name: string, t: (key: string) => string, candidatePair: WorldCupSlotCandidatePair | null = null, candidateOutcome: CandidateOutcome = "winner", reverseCandidatePair = false): string {
     const candidate = selectedCandidate(candidatePair, candidateOutcome);
-    if (candidate) return candidate.teamName;
-    if (candidatePair) return candidatePairSides(candidatePair, candidateOutcome, reverseCandidatePair).map((item) => item.teamName).join(" / ");
-    return isPlaceholderTeam(name) ? t("to_be_decided") : name;
+    if (candidate) return teamLabel(candidate.teamName, t);
+    if (candidatePair) return candidatePairSides(candidatePair, candidateOutcome, reverseCandidatePair).map((item) => teamLabel(item.teamName, t)).join(" / ");
+    return isPlaceholderTeam(name) ? t("to_be_decided") : teamLabel(name, t);
 }
 
 function TeamMark({ teamId, teamName, t, align = "left", candidatePair = null, candidateOutcome = "winner", reverseCandidatePair = false, compact = false }: TeamMarkProps) {
@@ -268,20 +276,20 @@ function TeamMark({ teamId, teamName, t, align = "left", candidatePair = null, c
     const pairLogoSize = compact ? 16 : logoSize;
     const pairLogoClass = compact ? "h-4 w-4" : logoClass;
     const compactLabelClass = candidatePair && !candidate
-        ? "truncate text-[9px] leading-none"
-        : "truncate text-[11px] leading-tight";
+        ? "truncate text-[9px] leading-none max-sm:whitespace-normal max-sm:leading-tight"
+        : "truncate text-[11px] leading-tight max-sm:whitespace-normal";
     return (
         <div
             title={label}
             className={`flex min-w-0 items-center ${compact ? "gap-1.5" : "gap-2"} ${align === "right" ? "flex-row-reverse text-right" : ""}`}
         >
             {candidate ? (
-                <TeamLogo teamId={candidate.teamId} alt={candidate.teamName} size={logoSize} className={`${logoClass} shrink-0 object-contain`} />
+                <TeamLogo teamId={candidate.teamId} alt="" size={logoSize} className={`${logoClass} shrink-0 object-contain`} />
             ) : candidatePair ? (
                 <span className={`flex shrink-0 items-center justify-center -space-x-1 ${compact ? "h-5 w-7" : "h-6 w-9"}`}>
                     {candidatePairSides(candidatePair, candidateOutcome, reverseCandidatePair).map((item) => (
                         <span key={item.teamId} className={`flex items-center justify-center rounded-full border border-white/15 bg-gray-950/80 p-0.5 ${pairLogoClass}`}>
-                            <TeamLogo teamId={item.teamId} alt={item.teamName} size={pairLogoSize} className="h-full w-full object-contain" />
+                            <TeamLogo teamId={item.teamId} alt="" size={pairLogoSize} className="h-full w-full object-contain" />
                         </span>
                     ))}
                 </span>
@@ -290,10 +298,10 @@ function TeamMark({ teamId, teamName, t, align = "left", candidatePair = null, c
                     ?
                 </span>
             ) : (
-                <TeamLogo teamId={teamId} alt={label} size={logoSize} className={`${logoClass} shrink-0 object-contain`} />
+                <TeamLogo teamId={teamId} alt="" size={logoSize} className={`${logoClass} shrink-0 object-contain`} />
             )}
-            <span className={`${compact ? compactLabelClass : "truncate text-xs"} font-bold ${placeholder ? "text-gray-400" : "text-gray-900 dark:text-white"}`}>
-                {label}
+            <span className={`${compact ? compactLabelClass : "min-w-0 break-words text-xs leading-tight"} font-bold ${placeholder ? "text-gray-400" : "text-gray-900 dark:text-white"}`}>
+                <TeamName label={label} />
             </span>
         </div>
     );
@@ -339,9 +347,9 @@ function GroupStandingsTable({ group, homeTeamId, awayTeamId, t }: GroupStanding
                                     {row.position}
                                 </span>
                                 <div className="flex min-w-0 items-center gap-2">
-                                    <TeamLogo teamId={row.teamId} alt={row.teamName} size={22} className="h-5 w-5 shrink-0 object-contain" />
+                                    <TeamLogo teamId={row.teamId} alt="" size={22} className="h-5 w-5 shrink-0 object-contain" />
                                     <div className="min-w-0">
-                                        <div className="truncate font-bold text-gray-900 dark:text-white">{row.teamName}</div>
+                                        <div className="break-words font-bold leading-tight text-gray-900 dark:text-white"><TeamName label={teamLabel(row.teamName, t)} /></div>
                                         {(isHome || isAway) && (
                                             <div className={`mt-0.5 text-[8px] font-black uppercase tracking-[0.14em] ${isHome ? "text-emerald-500 dark:text-emerald-300" : "text-blue-500 dark:text-blue-300"}`}>
                                                 {isHome ? t("home_short") : t("away_short")}
@@ -357,7 +365,7 @@ function GroupStandingsTable({ group, homeTeamId, awayTeamId, t }: GroupStanding
                                 <span className="flex justify-center gap-0.5">
                                     {row.form.length > 0 ? row.form.slice(-5).map((result, index) => (
                                         <span key={`${result}-${index}`} className={`flex h-5 w-4 items-center justify-center rounded-[3px] text-[10px] font-black ${formStyle(result)}`}>
-                                            {result}
+                                            {t(FORM_LETTERS[result])}
                                         </span>
                                     )) : <span className="text-xs font-semibold text-gray-500">-</span>}
                                 </span>
@@ -431,7 +439,7 @@ function GroupStageSection({ group, homeTeamId, awayTeamId, competitionSlug, cur
                 </Link>
             </div>
 
-            <div className="grid gap-6 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
+            <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
                 <div>
                     <div className="mb-3 text-xs font-black uppercase tracking-[0.12em] text-gray-500 dark:text-gray-400">
                         {t("group_standings")}
@@ -453,13 +461,13 @@ function GroupStageSection({ group, homeTeamId, awayTeamId, competitionSlug, cur
 function FeaturedTeamLogo({ teamId, teamName, t, candidatePair = null, candidateOutcome = "winner", reverseCandidatePair = false }: FeaturedTeamLogoProps) {
     if (candidatePair) {
         const candidate = selectedCandidate(candidatePair, candidateOutcome);
-        const label = candidate?.teamName ?? candidatePairSides(candidatePair, candidateOutcome, reverseCandidatePair).map((item) => item.teamName).join(" / ");
+        const label = displayTeamName(teamName, t, candidatePair, candidateOutcome, reverseCandidatePair);
         if (candidate) {
             return (
                 <span title={label} className="flex h-11 w-11 items-center justify-center sm:h-14 sm:w-14">
                     <TeamLogo
                         teamId={candidate.teamId}
-                        alt={candidate.teamName}
+                        alt=""
                         size={56}
                         className="h-full w-full object-contain"
                     />
@@ -470,7 +478,7 @@ function FeaturedTeamLogo({ teamId, teamName, t, candidatePair = null, candidate
             <span title={label} className="flex h-11 w-20 items-center justify-center -space-x-2 sm:h-14 sm:w-24">
                 {candidatePairSides(candidatePair, candidateOutcome, reverseCandidatePair).map((item) => (
                     <span key={item.teamId} className="flex h-11 w-11 items-center justify-center rounded-full border border-white/15 bg-gray-950/80 p-1 shadow-lg sm:h-14 sm:w-14">
-                        <TeamLogo teamId={item.teamId} alt={item.teamName} size={56} className="h-full w-full object-contain" />
+                        <TeamLogo teamId={item.teamId} alt="" size={56} className="h-full w-full object-contain" />
                     </span>
                 ))}
             </span>
@@ -488,10 +496,10 @@ function FeaturedTeamLogo({ teamId, teamName, t, candidatePair = null, candidate
         );
     }
 
-    return <TeamLogo teamId={teamId} alt={teamName} size={56} className="h-11 w-11 object-contain sm:h-14 sm:w-14" />;
+    return <TeamLogo teamId={teamId} alt="" size={56} className="h-11 w-11 object-contain sm:h-14 sm:w-14" />;
 }
 
-function FeaturedKnockoutMatch({ match, roundLabel, predictionsByEventId, candidatePairs, reverseCandidatePair = false, t }: FeaturedKnockoutMatchProps) {
+function FeaturedKnockoutMatch({ match, roundLabel, predictionsByEventId, candidatePairs, reverseCandidatePair = false, locale, t }: FeaturedKnockoutMatchProps) {
     const state = resolveSofascoreMatchResult(match, predictionsByEventId.get(match.event_id) ?? null);
     const scoreText = state.isFinished ? compactResultLabel(state, t) : null;
     const homeCandidate = candidateResolution(match.home_team, candidatePairs);
@@ -499,7 +507,7 @@ function FeaturedKnockoutMatch({ match, roundLabel, predictionsByEventId, candid
     const homeLabel = displayTeamName(match.home_team, t, homeCandidate.pair, homeCandidate.outcome, reverseCandidatePair);
     const awayLabel = displayTeamName(match.away_team, t, awayCandidate.pair, awayCandidate.outcome, reverseCandidatePair);
     const winnerName = state.decidedByPenalties && state.actualResult
-        ? (state.actualResult === "HOME" ? match.home_team : state.actualResult === "AWAY" ? match.away_team : null)
+        ? (state.actualResult === "HOME" ? homeLabel : state.actualResult === "AWAY" ? awayLabel : null)
         : null;
 
     return (
@@ -516,30 +524,30 @@ function FeaturedKnockoutMatch({ match, roundLabel, predictionsByEventId, candid
                     {roundLabel}
                 </span>
             </div>
-            <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 sm:gap-6">
+            <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-start gap-3 sm:items-center sm:gap-6">
                 <div className="flex min-w-0 flex-col items-center gap-2 text-center">
                     <FeaturedTeamLogo teamId={match.home_team_id} teamName={match.home_team} candidatePair={homeCandidate.pair} candidateOutcome={homeCandidate.outcome} reverseCandidatePair={reverseCandidatePair} t={t} />
-                    <span title={homeLabel} className="max-w-full truncate text-sm font-black text-gray-900 dark:text-white">
-                        {homeLabel}
+                    <span title={homeLabel} className="max-w-full truncate text-sm font-black text-gray-900 max-sm:whitespace-normal max-sm:leading-tight dark:text-white">
+                        <TeamName label={homeLabel} />
                     </span>
                 </div>
                 <div className="flex flex-col items-center gap-1">
                     <span className="rounded-xl bg-gray-950 px-3 py-2 text-lg font-black text-white">
                         {scoreText ?? "vs"}
                     </span>
-                    <span className="text-[10px] font-bold text-gray-400">{match.date.slice(5, 10)}</span>
+                    <span className="text-[10px] font-bold text-gray-400">{shortDay(match.date.slice(0, 10), locale)}</span>
                 </div>
                 <div className="flex min-w-0 flex-col items-center gap-2 text-center">
                     <FeaturedTeamLogo teamId={match.away_team_id} teamName={match.away_team} candidatePair={awayCandidate.pair} candidateOutcome={awayCandidate.outcome} reverseCandidatePair={reverseCandidatePair} t={t} />
-                    <span title={awayLabel} className="max-w-full truncate text-sm font-black text-gray-900 dark:text-white">
-                        {awayLabel}
+                    <span title={awayLabel} className="max-w-full truncate text-sm font-black text-gray-900 max-sm:whitespace-normal max-sm:leading-tight dark:text-white">
+                        <TeamName label={awayLabel} />
                     </span>
                 </div>
             </div>
             {winnerName && (
                 <div className="mt-3 flex justify-center">
                     <span className="rounded-full border border-amber-400/40 bg-amber-400/10 px-3 py-1 text-[11px] font-bold text-amber-600 dark:text-amber-300">
-                        {winnerName} {t("won_on_penalties")}
+                        {t("won_on_penalties").replace("{team}", winnerName)}
                     </span>
                 </div>
             )}
@@ -627,7 +635,7 @@ function hasCompleteBracket(format: TournamentFormat, slotByEventId: Map<number,
     return format.leafSlots.every((slot) => mappedSlots.has(slot));
 }
 
-function KnockoutSection({ matches, slotByEventId, currentMatch, predictionsByEventId, format, rounds, t }: KnockoutSectionProps) {
+function KnockoutSection({ matches, slotByEventId, currentMatch, predictionsByEventId, format, rounds, locale, t }: KnockoutSectionProps) {
     if (rounds.length === 0) return null;
 
     const currentRound = rounds.find((round) => round.matches.some((match) => match.event_id === currentMatch.event_id)) ?? rounds[0];
@@ -656,6 +664,7 @@ function KnockoutSection({ matches, slotByEventId, currentMatch, predictionsByEv
                         predictionsByEventId={predictionsByEventId}
                         candidatePairs={candidatePairs}
                         reverseCandidatePair={currentRound.stage === "FINAL"}
+                        locale={locale}
                         t={t}
                     />
                     {hasFullBracket && (
@@ -681,7 +690,7 @@ function KnockoutSection({ matches, slotByEventId, currentMatch, predictionsByEv
         </section>
     );
 }
-export default function TournamentContext({ matches, slotByEventId, format, currentMatch, competitionSlug, predictionMatches, t }: TournamentContextProps) {
+export default function TournamentContext({ matches, slotByEventId, format, currentMatch, competitionSlug, predictionMatches, locale, t }: TournamentContextProps) {
     const teamIds = buildTeamIds(matches);
     const predictionsByEventId = predictionMap(predictionMatches);
     const displayMatches = matches.map((match) => resolveDisplayMatch(match, predictionsByEventId, teamIds));
@@ -720,6 +729,7 @@ export default function TournamentContext({ matches, slotByEventId, format, curr
             predictionsByEventId={predictionsByEventId}
             format={format}
             rounds={knockoutRounds}
+            locale={locale}
             t={t}
         />
     );

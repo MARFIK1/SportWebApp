@@ -5,8 +5,9 @@ import { useRef } from "react";
 import { flushSync } from "react-dom";
 import { useLanguage } from "@/app/components/common/LanguageProvider";
 import TeamLogo from "@/app/components/common/TeamLogo";
+import TeamName from "@/app/components/common/TeamName";
 import { formatPercent } from "@/app/predictions/predictionBoard";
-import { teamLabel } from "@/app/util/predictions/worldCupSlotNames";
+import { pickToWin, teamLabel } from "@/app/util/i18n/teamLabel";
 import { dayLabel, firstDays, shortDay } from "./leagueDisplay";
 import type { LeagueGame, LeaguePick, LeagueTeam } from "./leagueView";
 import s from "./League.module.css";
@@ -22,7 +23,7 @@ function Team({ team, lost }: { team: LeagueTeam; lost?: boolean }) {
     const { t } = useLanguage();
     return <span className={s.side} data-lost={lost || undefined} data-open={team.id === null || undefined}>
         {team.id !== null && <TeamLogo teamId={team.id} alt="" size={24} className={s.crest} />}
-        <span>{teamLabel(team.name, t)}</span>
+        <span><TeamName label={teamLabel(team.name, t)} /></span>
     </span>;
 }
 
@@ -30,7 +31,7 @@ function Pick({ pick, game }: { pick: LeaguePick; game: LeagueGame }) {
     const { t } = useLanguage();
     const winner = pick.outcome === "HOME" ? game.home.name : game.away.name;
     return <span className={s.pick}>
-        {pick.outcome !== "DRAW" ? t("match_pick_win").replace("{team}", winner) : t(pick.drawByRule ? "league_pick_draw_by_rule" : "match_pick_draw")}
+        {pick.outcome !== "DRAW" ? pickToWin(winner, t) : t(pick.drawByRule ? "league_pick_draw_by_rule" : "match_pick_draw")}
     </span>;
 }
 

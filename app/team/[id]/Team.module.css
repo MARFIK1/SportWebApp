@@ -87,7 +87,7 @@
 .nextPick b { color: var(--accent); font-weight: 700; }
 .nextPick span { white-space: nowrap; }
 
-.game { display: grid; grid-template-columns: 118px minmax(0, 1fr) 108px 18px 46px; align-items: center; gap: 0 12px; width: 100%; min-height: 54px; padding: 5px 0; border-bottom: 1px solid var(--rule); text-align: left; }
+.game { display: grid; grid-template-columns: 122px minmax(0, 1fr) 108px 18px 46px; align-items: center; gap: 0 12px; width: 100%; min-height: 54px; padding: 5px 0; border-bottom: 1px solid var(--rule); text-align: left; }
 .game:hover { background: var(--hover); }
 .when, .pick { font-size: 13px; line-height: 19px; }
 .when time { font-weight: 600; }
@@ -108,6 +108,7 @@
 .strip { display: none; }
 .about { padding: 9px 0 10px; color: var(--muted); font-size: 14px; }
 .about b { color: var(--ink); font-weight: 700; }
+.formation { white-space: nowrap; }
 .pitch { position: relative; width: 100%; min-height: 340px; aspect-ratio: 1.62; border: 2px solid var(--strong-rule); border-radius: 4px; background: repeating-linear-gradient(90deg, var(--band) 0 10%, var(--paper) 10% 20%); }
 .pitch svg { position: absolute; inset: 0; width: 100%; height: 100%; fill: none; stroke: var(--strong-rule); stroke-width: 1; opacity: .7; }
 .pitch svg + svg { display: none; }
@@ -211,7 +212,7 @@
     .board[data-pair] { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); align-items: start; column-gap: 32px; }
     .board[data-pair] > :nth-child(n + 3) { grid-column: 1 / -1; }
     .board[data-pair] > :nth-child(2) { margin-top: 0; }
-    .game { grid-template-columns: 118px minmax(0, 1fr) 150px 18px 48px; }
+    .game { grid-template-columns: 122px minmax(0, 1fr) 150px 18px 48px; }
 }
 @media (max-width: 640px) {
     .page { width: calc(100% - 28px); padding-top: 2px; }
@@ -220,8 +221,10 @@
     .competitions .place { font-size: 22px; }
     .heading h2 { font-size: 17.5px; }
     .nextCompetition { display: none; }
+    .next { column-gap: 8px; }
+    .nextTeam { gap: 7px; font-size: 15px; }
     .game { grid-template-columns: 96px minmax(0, 1fr) 16px 38px; gap: 0 7px; }
-    .when small { font-size: 12.5px; letter-spacing: -.01em; }
+    .when small { padding-top: 2px; font-size: 12.5px; letter-spacing: -.01em; line-height: 15px; }
     .sides > span { font-size: 14px; }
     .pick { grid-row: 2; grid-column: 2 / -1; }
     .pick:empty { display: none; }
@@ -245,7 +248,6 @@
     .heading { column-gap: 6px; }
     .heading h2 { font-size: 16px; }
     .heading > a { font-size: 13px; }
-    .next { column-gap: 8px; }
     .nextTeam, .nextTeam[data-away] { flex-direction: column; align-items: flex-start; align-self: end; gap: 3px; font-size: 14px; }
     .nextTeam[data-away] { align-items: flex-end; }
     .draw { align-self: end; }

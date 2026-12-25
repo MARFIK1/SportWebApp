@@ -1,6 +1,6 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { excerptRows } from "@/app/match/[id]/LeagueTableExcerpt";
+import LeagueTableExcerpt, { excerptRows } from "@/app/match/[id]/LeagueTableExcerpt";
 import { recentLeagueForm } from "@/app/match/[id]/leagueForm";
 import MatchGames, { resultForTeam, type MatchHistoryItem } from "@/app/match/[id]/MatchGames";
 import MatchHeader from "@/app/match/[id]/MatchHeader";
@@ -74,6 +74,14 @@ describe("team comparison", () => {
         expect(positions(1, 5)).toEqual([1, 2, 3, 4, 5, 6, null]);
         expect(positions(77)).toEqual([null]);
     });
+
+    it("writes the days of play-off matches like the other lists of the page", () => {
+        const playoff = { ...game(7, "2026-05-28"), home_team: "North", away_team: "South" };
+        const html = renderToStaticMarkup(createElement(LeagueTableExcerpt, { standings: [standing(1)], homeTeamId: 1, awayTeamId: 2,
+            leagueName: "Premier League", leagueSlug: "england-premier-league", playoffMatches: [playoff], locale: "pl", t }));
+        expect(html).toContain('<time dateTime="2026-05-28">28.05.2026</time>');
+        expect(text(html)).toContain("|North|2:1|South|");
+    });
 });
 
 describe("recent matches", () => {
@@ -99,7 +107,8 @@ describe("recent matches", () => {
 describe("match header and tabs", () => {
     it("shows the form letters with a description for screen readers", () => {
         const html = renderToStaticMarkup(createElement(MatchHeader, { main: "17:30", notes: ["20 gru 2026"],
-            home: { id: 42, name: "Arsenal", form: ["L", "D", "W"] }, away: { id: 0, name: "W49 / W50", candidates: [{ teamId: 5 }, { teamId: 6 }], form: [] } }));
+            home: { id: 42, name: "Arsenal", favoriteKey: "id:42", form: ["L", "D", "W"] },
+            away: { id: 0, name: "W49 / W50", favoriteKey: "name:w49", candidates: [{ teamId: 5 }, { teamId: 6 }], form: [] } }));
         expect(html).toContain("Ostatnie mecze ligowe, od najstarszego: porażka, remis, wygrana");
         expect(text(html)).toContain("|P|R|W|");
         expect(html).toContain('href="/team/42"');
@@ -130,7 +139,7 @@ describe("lineups and statistics", () => {
         expect(html).toContain("Okoye (K)");
         expect(html).toContain("Najwyższa ocena: Simone Fini, 8,8");
         expect(html).toContain("Te składy nie są jeszcze potwierdzone.");
-        expect(html).toContain("|Frosinone, 4-4-2|");
+        expect(html).toContain("|Frosinone, |4-4-2|");
     });
 
     it("does not show a missing statistic as zero", () => {

@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { useLanguage } from "@/app/components/common/LanguageProvider";
 import TeamLogo from "@/app/components/common/TeamLogo";
+import TeamName from "@/app/components/common/TeamName";
 import { nearDayKey, shortDay } from "@/app/league/[slug]/leagueDisplay";
+import { teamLabel } from "@/app/util/i18n/teamLabel";
 import { competitionTitle } from "./TeamSummary";
 import type { TeamView } from "./teamView";
 import s from "./Team.module.css";
@@ -37,7 +39,7 @@ export default function TeamTable({ view: { id: teamId, competitions: [main], ta
                 <td>{row.position}</td>
                 <th scope="row"><Link href={`/team/${row.teamId}`} prefetch={false} aria-current={row.teamId === teamId ? "page" : undefined}>
                     <TeamLogo teamId={row.teamId} alt="" size={24} className={s.crest} />
-                    <span>{row.teamName}{nextGame && row.teamId === rival && <small> {near ? t(near).toLowerCase() : shortDay(nextGame.day, locale)}</small>}</span>
+                    <span><TeamName label={teamLabel(row.teamName, t)} />{nextGame && row.teamId === rival && <small> {near ? t(near).toLowerCase() : shortDay(nextGame.day, locale)}</small>}</span>
                 </Link></th>
                 <td>{row.played}</td><td>{row.goalsFor}:{row.goalsAgainst}</td><td>{row.points}</td>
             </tr>)}</tbody>

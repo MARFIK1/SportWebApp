@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ArrowTopRightOnSquareIcon } from "@heroicons/react/24/outline";
 import { forecastRecords, reportMarkets, unconfirmedReportMarkets } from "@/app/match/[id]/prematchSummary";
+import { teamLabel } from "@/app/util/i18n/teamLabel";
 import { settlePrematchForecast, type SourcedSettlement } from "@/app/util/predictions/marketSettlement";
 import { resolvePredictionMatchResult, scoreAfter90 } from "@/app/util/predictions/matchResult";
 import type { PredictionMatch, PrematchForecast } from "@/types/predictions";
@@ -83,8 +84,8 @@ export default function MatchPeek({ match, kickoff, statusLabel, href, locale, t
         <header className={s.peekHeader}>
             <span>{kickoff}{statusLabel && <> · {statusLabel}</>}</span>
             <h2 id="match-peek-title">
-                <span>{match.home_team}</span><b>{state.regularScore?.home ?? ""}</b>
-                <span>{match.away_team}</span><b>{state.regularScore?.away ?? ""}</b>
+                <span>{teamLabel(match.home_team, t)}</span><b>{state.regularScore?.home ?? ""}</b>
+                <span>{teamLabel(match.away_team, t)}</span><b>{state.regularScore?.away ?? ""}</b>
             </h2>
         </header>
         {source && <p className={s.peekSource}>{t("without_odds")} · {source}</p>}

@@ -5,9 +5,11 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { CalendarDaysIcon, ChartBarIcon, ChevronLeftIcon, ChevronRightIcon, EyeIcon, ListBulletIcon, StarIcon } from "@heroicons/react/24/outline";
 import TeamLogo from "@/app/components/common/TeamLogo";
+import TeamName from "@/app/components/common/TeamName";
 import { useLanguage } from "@/app/components/common/LanguageProvider";
 import { getTeamFavoriteKey, toggleFavoriteValue } from "@/app/util/favorites/favorites";
 import { useStoredFavorites } from "@/app/util/favorites/useStoredFavorites";
+import { teamLabel } from "@/app/util/i18n/teamLabel";
 import { kickoffTime } from "@/app/util/predictions/kickoff";
 import { resolvePredictionMatchResult } from "@/app/util/predictions/matchResult";
 import type { PredictionMatch } from "@/types/predictions";
@@ -90,13 +92,14 @@ export default function MatchdayPreview({ view, favoritesOnly, date, dates, hasR
     };
 
     function team(name: string, goals: number | null) {
+        const label = teamLabel(name, t);
         const key = teamKey(name);
         const active = favorites.teams.includes(key);
         return <div className={s.team}>
             {teamIds[name] ? <TeamLogo teamId={teamIds[name]} size={18} alt="" /> :
-                <span aria-hidden="true" className={s.badge}>{name.split(/\s+/).slice(0, 2).map(p => p[0]).join("")}</span>}
-            <span className={s.name}>{name}</span>
-            <Star active={active} label={`${t(active ? "unfavorite_team" : "favorite_team")}: ${name}`} toggle={() => toggle("teams", key)} />
+                <span aria-hidden="true" className={s.badge}>{label.split(/\s+/).slice(0, 2).map(p => p[0]).join("")}</span>}
+            <span className={s.name}><TeamName label={label} wide /></span>
+            <Star active={active} label={`${t(active ? "unfavorite_team" : "favorite_team")}: ${label}`} toggle={() => toggle("teams", key)} />
             <b className={s.goals}>{goals ?? ""}</b>
         </div>;
     }
@@ -106,6 +109,7 @@ export default function MatchdayPreview({ view, favoritesOnly, date, dates, hasR
         const { regularScore } = resolvePredictionMatchResult(match);
         const { status, label: statusLabel } = rowStatus(match);
         const selected = match === peeked;
+        const title = `${teamLabel(match.home_team, t)} vs ${teamLabel(match.away_team, t)}`;
         return <article key={match.id} id={id ? `match-${id}` : undefined} className={s.row} data-status={status ?? "upcoming"} data-peek={selected || undefined}>
             <div className={s.time}>
                 <span>{kickoffTime(match)}</span>
@@ -120,10 +124,10 @@ export default function MatchdayPreview({ view, favoritesOnly, date, dates, hasR
                 <MatchdayForecast consensus={match.predictions.consensus} recorded={latestRecordMarkets(match)?.result ?? null} view={view} t={t} />
             </div>
             <button type="button" className={s.peekButton} aria-controls="match-peek" aria-pressed={selected}
-                aria-label={`${t("matchday_peek_show")}: ${match.home_team} vs ${match.away_team}`} title={t("matchday_peek_show")}
+                aria-label={`${t("matchday_peek_show")}: ${title}`} title={t("matchday_peek_show")}
                 onClick={() => showPeek(match)}><EyeIcon aria-hidden="true" /></button>
             {id ? <Link className={s.open} href={matchHref(id)} prefetch={false}
-                aria-label={`${match.home_team} vs ${match.away_team}`}><ChevronRightIcon /></Link> : <span />}
+                aria-label={title}><ChevronRightIcon /></Link> : <span />}
         </article>;
     }
 

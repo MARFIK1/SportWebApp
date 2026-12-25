@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { Metadata } from "next";
+import { competitionName } from "@/app/util/league/competitionName";
 import { getCompetitionBySlug } from "@/app/util/league/leagueRegistry";
 import { resolveSeasonSelection } from "@/app/util/league/seasonResolver";
 import { todayYmd } from "@/app/util/data/dateUtils";
@@ -32,7 +33,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
     const competition = getCompetitionBySlug(resolvedParams.slug);
     if (!competition) return { title: "League" };
     return {
-        title: competition.name,
+        title: competitionName(competition, await getServerT()),
         description: `${competition.name} standings, upcoming matches, and recent results`,
     };
 }
@@ -71,7 +72,7 @@ export default async function LeaguePage({ params, searchParams }: PageProps) {
         <div className={s.page} data-narrow={oneList || undefined}>
             <Link href="/" prefetch={false} className={s.path}><span aria-hidden="true">‹ </span>{t("matchday_schedule")}</Link>
             <div className={s.heading}>
-                <h1>{competition.name}</h1>
+                <h1>{competitionName(competition, t)}</h1>
                 {selectedSeason && <SeasonSelect slug={slug} seasons={seasons} selected={selectedSeason} />}
             </div>
             <LeagueBoard key={selectedSeason} view={view} today={today} />

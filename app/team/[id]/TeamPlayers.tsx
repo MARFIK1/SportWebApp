@@ -32,7 +32,7 @@ export function PlayersGrid({ view: { id: teamId, lineups, players, results }, s
             <thead><tr>
                 <th scope="col">{t("team_player")}</th>
                 {lineups.map(({ game }) => <th key={game.id} scope="col" data-shown={game.id === shownLineup || undefined}>
-                    <span className={s.hidden}>{gameTitle(game)}, {shortDay(game.day, locale, { month: "long" })}</span>
+                    <span className={s.hidden}>{gameTitle(game, t)}, {shortDay(game.day, locale, { month: "long" })}</span>
                     <span aria-hidden="true"><Rival game={game} teamId={teamId} />{shortDay(game.day, locale, { month: "numeric" })}</span>
                 </th>)}
                 <th scope="col" className={s.average}>{t("team_average")}</th>

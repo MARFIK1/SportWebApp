@@ -1,9 +1,10 @@
 "use client";
 import { useEffect, useId, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import Image from "next/image";
-import { ArrowPathIcon, MagnifyingGlassIcon } from "@heroicons/react/24/outline";
+import { ArrowPathIcon, MagnifyingGlassIcon, XMarkIcon } from "@heroicons/react/24/outline";
 import type { SearchTeam, SearchPlayer } from "@/app/util/data/dataService";
 import { playerImageUrl } from "@/app/util/urls";
 import { useLanguage } from "./LanguageProvider";
@@ -17,11 +18,15 @@ export default function SearchBarForm() {
     const [searchTerm, setSearchTerm] = useState("");
     const [focusedIndex, setFocusedIndex] = useState(-1);
     const [showFilteredBox, setShowFilteredBox] = useState(false);
+    /** On a phone the field is behind a button, and when it is open it covers the whole bar. */
+    const [open, setOpen] = useState(false);
     const [teamsData, setTeamsData] = useState<SearchTeam[]>([]);
     const [playersData, setPlayersData] = useState<SearchPlayer[]>([]);
     const [status, setStatus] = useState<SearchStatus>("idle");
     const [retryVersion, setRetryVersion] = useState(0);
     const listRef = useRef<HTMLDivElement>(null);
+    const inputRef = useRef<HTMLInputElement>(null);
+    const toggleRef = useRef<HTMLButtonElement>(null);
     const listboxId = useId();
     const panelId = `${listboxId}-panel`;
 
@@ -31,6 +36,23 @@ export default function SearchBarForm() {
     const totalResults = filteredTeams.length + filteredPlayers.length;
     const showSearchPanel = queryIsReady && showFilteredBox;
     const showResults = status === "success" && totalResults > 0;
+
+    const openField = () => {
+        // The keyboard of a phone comes up only when the field gets the focus during the tap.
+        flushSync(() => setOpen(true));
+        inputRef.current?.focus();
+    };
+
+    const hide = () => {
+        setShowFilteredBox(false);
+        setOpen(false);
+    };
+
+    const finish = () => {
+        setSearchTerm("");
+        setStatus("idle");
+        hide();
+    };
 
     const handleSearchChange = (event: React.ChangeEvent<HTMLInputElement>) => {
         const nextTerm = event.target.value;
@@ -66,18 +88,20 @@ export default function SearchBarForm() {
             } else {
                 router.push(`/player/${filteredPlayers[focusedIndex - filteredTeams.length].id}`);
             }
-            setSearchTerm("");
-            setShowFilteredBox(false);
+            finish();
         } else if (event.key === "Escape") {
-            setShowFilteredBox(false);
+            hide();
             setFocusedIndex(-1);
+            if (open) toggleRef.current?.focus();
         }
     };
 
     useEffect(() => {
         const handleOutsideClick = (event: MouseEvent) => {
-            if (listRef.current && !listRef.current.contains(event.target as Node)) {
+            // The icon of the button changes during the click, so the target itself may be gone from the page by now.
+            if (listRef.current && !event.composedPath().includes(listRef.current)) {
                 setShowFilteredBox(false);
+                setOpen(false);
             }
         };
         document.addEventListener("click", handleOutsideClick);
@@ -120,8 +144,15 @@ export default function SearchBarForm() {
     }, [retryVersion, searchTerm]);
 
     return (
-        <div className="relative flex w-full max-w-lg items-center justify-center" ref={listRef}>
+        <div
+            ref={listRef}
+            className={`flex items-center gap-1 sm:relative sm:mx-4 sm:min-w-0 sm:max-w-lg sm:flex-1 ${open ? "max-sm:absolute max-sm:inset-0 max-sm:z-10 max-sm:bg-white max-sm:px-3 max-sm:dark:bg-[#0b1220]" : ""}`}
+            onBlur={({ currentTarget, relatedTarget }) => {
+                if (relatedTarget && !currentTarget.contains(relatedTarget)) hide();
+            }}
+        >
             <input
+                ref={inputRef}
                 type="text"
                 value={searchTerm}
                 onChange={handleSearchChange}
@@ -136,12 +167,21 @@ export default function SearchBarForm() {
                 aria-controls={showSearchPanel ? (showResults ? listboxId : panelId) : undefined}
                 aria-activedescendant={showResults && focusedIndex >= 0 ? `${listboxId}-option-${focusedIndex}` : undefined}
                 aria-busy={status === "loading"}
-                className="w-full rounded-xl border border-gray-200 bg-gray-100 px-3 py-2.5 text-gray-900 outline-none transition-colors placeholder:text-gray-600 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 dark:border-gray-700 dark:bg-gray-800 dark:text-white dark:placeholder:text-gray-400"
+                className={`${open ? "" : "max-sm:hidden"} w-full rounded-xl border border-gray-200 bg-gray-100 px-3 py-2.5 text-gray-900 outline-none transition-colors placeholder:text-gray-600 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 dark:border-gray-700 dark:bg-gray-800 dark:text-white dark:placeholder:text-gray-400`}
             />
+            <button
+                ref={toggleRef}
+                type="button"
+                onClick={open ? finish : openField}
+                className="flex h-11 w-10 shrink-0 items-center justify-center rounded-lg text-gray-600 transition-colors hover:bg-gray-200 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-gray-700 dark:hover:text-white sm:hidden"
+                aria-label={t(open ? "search_close" : "search_open")}
+            >
+                {open ? <XMarkIcon className="h-6 w-6" aria-hidden="true" /> : <MagnifyingGlassIcon className="h-6 w-6" aria-hidden="true" />}
+            </button>
             {showSearchPanel && (
                 <div
                     id={panelId}
-                    className="absolute left-0 top-full z-[100] mt-1 w-full overflow-hidden rounded-xl border border-gray-200 bg-white shadow-xl shadow-slate-900/10 dark:border-gray-700 dark:bg-gray-900 dark:shadow-black/30"
+                    className="absolute inset-x-3 top-full z-[100] mt-1 overflow-hidden rounded-xl border border-gray-200 bg-white shadow-xl shadow-slate-900/10 dark:border-gray-700 dark:bg-gray-900 dark:shadow-black/30 sm:inset-x-0"
                 >
                     {status === "loading" && (
                         <div role="status" className="flex min-h-16 items-center gap-3 px-4 py-3 text-sm text-gray-500 dark:text-gray-400">
@@ -175,7 +215,7 @@ export default function SearchBarForm() {
                     {showResults && (
                         <div id={listboxId} role="listbox">
                             {filteredTeams.length > 0 && (
-                                <div className="px-3 pb-1 pt-2 text-xs uppercase tracking-wider text-gray-500">{t("teams")}</div>
+                                <div className="px-3 pb-1 pt-2 text-xs text-gray-500 dark:text-gray-400">{t("teams")}</div>
                             )}
                             {filteredTeams.map((team, i) => (
                                 <Link
@@ -186,18 +226,14 @@ export default function SearchBarForm() {
                                     role="option"
                                     aria-selected={i === focusedIndex}
                                     className={`flex items-center gap-2 px-3 py-2 text-gray-900 transition-colors hover:bg-gray-100 dark:text-white dark:hover:bg-gray-800 ${i === focusedIndex ? "bg-gray-100 dark:bg-gray-800" : ""}`}
-                                    onClick={() => {
-                                        setSearchTerm("");
-                                        setShowFilteredBox(false);
-                                        setStatus("idle");
-                                    }}
+                                    onClick={finish}
                                 >
                                     <TeamLogo teamId={team.id} alt={team.name} size={24} className="object-contain" style={{ width: "24px", height: "24px" }} />
                                     <span className="min-w-0 truncate text-sm">{team.name}</span>
                                 </Link>
                             ))}
                             {filteredPlayers.length > 0 && (
-                                <div className="px-3 pb-1 pt-2 text-xs uppercase tracking-wider text-gray-500">{t("players")}</div>
+                                <div className="px-3 pb-1 pt-2 text-xs text-gray-500 dark:text-gray-400">{t("players")}</div>
                             )}
                             {filteredPlayers.map((player, i) => (
                                 <Link
@@ -208,16 +244,12 @@ export default function SearchBarForm() {
                                     role="option"
                                     aria-selected={i + filteredTeams.length === focusedIndex}
                                     className={`flex items-center gap-2 px-3 py-2 text-gray-900 transition-colors hover:bg-gray-100 dark:text-white dark:hover:bg-gray-800 ${i + filteredTeams.length === focusedIndex ? "bg-gray-100 dark:bg-gray-800" : ""}`}
-                                    onClick={() => {
-                                        setSearchTerm("");
-                                        setShowFilteredBox(false);
-                                        setStatus("idle");
-                                    }}
+                                    onClick={finish}
                                 >
                                     <Image src={playerImageUrl(player.id)} alt={player.name} width={24} height={24} className="rounded-full object-contain" style={{ width: "24px", height: "24px" }} />
                                     <div className="flex min-w-0 flex-col">
                                         <span className="truncate text-sm">{player.name}</span>
-                                        <span className="truncate text-xs text-gray-500">{player.team}</span>
+                                        <span className="truncate text-xs text-gray-500 dark:text-gray-400">{player.team}</span>
                                     </div>
                                 </Link>
                             ))}

@@ -5,6 +5,7 @@ import { getTeamSquad, loadCompetitionMatches } from "@/app/util/data/dataServic
 import { todayYmd } from "@/app/util/data/dateUtils";
 import { loadMatchEventSnapshot, loadMatchLineupSnapshot, loadPredictionReport } from "@/app/util/data/predictionService";
 import { getServerT } from "@/app/util/i18n/getLocale";
+import { teamLabel } from "@/app/util/i18n/teamLabel";
 import { competitionName } from "@/app/util/league/competitionName";
 import { getAllCompetitions } from "@/app/util/league/leagueRegistry";
 import { cache } from "@/app/util/serverCache";
@@ -35,7 +36,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
     const team = loadTeam((await params).id);
     if (!team) return { title: "Team" };
     return {
-        title: team.name,
+        title: teamLabel(team.name, await getServerT()),
         description: `${team.name} - next match, results, lineups and table`,
     };
 }
@@ -58,7 +59,7 @@ export default async function TeamPage({ params }: PageProps) {
             {competition && <Link href={`/league/${competition.slug}`} prefetch={false} className={s.path}><span aria-hidden="true">‹ </span>{competitionName(competition, t)}</Link>}
             <div className={s.title}>
                 <TeamLogo teamId={team.id} alt="" size={46} loading="eager" className={s.crest} />
-                <h1>{team.name}</h1>
+                <h1>{teamLabel(team.name, t)}</h1>
             </div>
             <TeamBoard view={team} today={todayYmd()} />
         </div>

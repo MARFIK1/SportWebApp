@@ -12,6 +12,7 @@ import {
     getModelAccuracySummary,
     summarizeAccuracySkips,
 } from "../util/data/predictionService";
+import { competitionName } from "../util/league/competitionName";
 import { getCompetitionDisplayPriority, resolveCompetitionByDataPath } from "../util/league/leagueRegistry";
 import { buildMatchLookupMaps } from "../util/data/dataService";
 import PredictionsClient from "./PredictionsClient";
@@ -26,9 +27,9 @@ import { getTranslations } from "../util/i18n/translations";
 import { normalizeReportDate, todayYmd } from "../util/data/dateUtils";
 import type { ModelAccuracy } from "@/types/predictions";
 
-function competitionName(key: string): string {
-    const known = resolveCompetitionByDataPath(key)?.name;
-    if (known) return known;
+function competitionLabel(key: string, t: (key: string) => string): string {
+    const known = resolveCompetitionByDataPath(key);
+    if (known) return competitionName(known, t);
     return (key.split("/").filter(Boolean).at(-1) ?? key)
         .split("_").filter(Boolean)
         .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
@@ -101,7 +102,7 @@ export default async function PredictionsDashboard({
         const comp = resolveCompetitionByDataPath(dp);
         return {
             dataPath: dp,
-            name: comp?.name ?? dp,
+            name: competitionLabel(dp, t),
             slug: comp?.slug ?? dp,
             priority: getCompetitionDisplayPriority(comp),
             count: matchCountByLeague[dp] ?? 0,
@@ -120,7 +121,7 @@ export default async function PredictionsDashboard({
         { period: "all_time", rows: modelRows(allDatesAccuracy) },
     ];
     const competitionRows = competitionReliability.filter((row) => row.total > 0).slice(0, 8)
-        .map((row) => ({ ...row, key: row.competitionKey, label: competitionName(row.competitionKey) }));
+        .map((row) => ({ ...row, key: row.competitionKey, label: competitionLabel(row.competitionKey, t) }));
 
     return (
         <div className={s.board}>

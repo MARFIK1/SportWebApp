@@ -44,7 +44,7 @@ export default function MatchLineups({ snapshot, homeTeam, awayTeam }: {
         </div>}
         <div className={s.benches}>
             {sides.map(({ side, name, lineup }) => <div key={side}>
-                <h3>{name}{lineup.formation && `, ${lineup.formation}`}</h3>
+                <h3>{name}{lineup.formation && <>, <span className={s.formation}>{lineup.formation}</span></>}</h3>
                 {lineup.substitutes.length > 0 && <>
                     <p>{t("substitutes")}:</p>
                     <ul>{lineup.substitutes.map((player, i) => <li key={player.id ?? i}>

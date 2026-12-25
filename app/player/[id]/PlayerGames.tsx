@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { Fragment, type CSSProperties } from "react";
 import { useLanguage } from "@/app/components/common/LanguageProvider";
+import PhoneText from "@/app/components/common/PhoneText";
 import TeamLogo from "@/app/components/common/TeamLogo";
+import TeamName from "@/app/components/common/TeamName";
 import { FORM } from "@/app/league/[slug]/LeagueTable";
 import { nearDayKey, shortDay } from "@/app/league/[slug]/leagueDisplay";
 import { formatPercent } from "@/app/predictions/predictionBoard";
@@ -12,9 +14,9 @@ import { formatRating } from "@/app/team/[id]/TeamLineup";
 import { PickText, ResultLetter } from "@/app/team/[id]/TeamSummary";
 import type { TeamGame } from "@/app/team/[id]/teamView";
 import { countText } from "@/app/util/i18n/countText";
-import { competitionName } from "@/app/util/league/competitionName";
+import { teamLabel } from "@/app/util/i18n/teamLabel";
+import { competitionName, competitionShortName } from "@/app/util/league/competitionName";
 import { OUTCOMES } from "@/app/util/predictions/confidence";
-import { teamLabel } from "@/app/util/predictions/worldCupSlotNames";
 import { groupMarks, minutesOf } from "./playerChart";
 import type { PlayerGame, PlayerMark, PlayerView } from "./playerView";
 import s from "./Player.module.css";
@@ -40,7 +42,7 @@ function Sides({ game, teamId, values }: { game: TeamGame; teamId: number | null
     const { t } = useLanguage();
     return <span className={s.sides}>{(["home", "away"] as const).map((side) => <span key={side} data-own={game[side].id === teamId || undefined}>
         <TeamLogo teamId={game[side].id ?? 0} alt="" size={18} className={s.crest} />
-        <span>{teamLabel(game[side].name, t)}</span>
+        <span><TeamName label={teamLabel(game[side].name, t)} wide /></span>
         {values ? <b className={s.narrow}>{values[side]}</b> : <b>{game.score?.[side]}</b>}
     </span>)}</span>;
 }
@@ -50,7 +52,7 @@ function When({ game, label }: { game: TeamGame; label: string }) {
     const { penalties } = game;
     return <span className={s.when}>
         <time dateTime={game.day}>{label}</time>
-        <small>{competitionName(game.competition, t)}{penalties && `, ${t("match_penalties")}\u00a0${penalties.home}:${penalties.away}`}</small>
+        <small><PhoneText full={competitionName(game.competition, t)} short={competitionShortName(game.competition, t)} />{penalties && `, ${t("match_penalties")}\u00a0${penalties.home}:${penalties.away}`}</small>
     </span>;
 }
 
@@ -121,7 +123,7 @@ function GameRow({ game: match, today }: { game: PlayerGame; today: string }) {
     const place = rank !== null && teammates.length > 0 ? countText(t("player_rank"), rank, locale, "ordinal") : null;
     const word = (key: string) => t(key).toLowerCase();
     const label = [
-        [gameTitle(game), game.result && t(FORM[game.result][1]), shortDay(game.day, locale, { today, month: "long" }), competitionName(game.competition, t)],
+        [gameTitle(game, t), game.result && t(FORM[game.result][1]), shortDay(game.day, locale, { today, month: "long" }), competitionName(game.competition, t)],
         [t(ROLE_KEYS[role]).toLowerCase(), played(match) && !time && t("player_no_minutes"),
             minutes !== null && countText(t("player_minutes_count"), minutes, locale), ...marks.map(({ kind, label: minute }) => `${word(MARK_KEYS[kind])} ${minute}`)],
         [rating !== null && `${word("player_rating")} ${formatRating(rating, locale)}`, place],

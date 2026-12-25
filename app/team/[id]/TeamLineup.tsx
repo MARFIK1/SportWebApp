@@ -73,7 +73,7 @@ export default function TeamLineup({ lineup: { game, formation, rows, cameOn }, 
     return <>
         {lineups.length > 1 && <div className={s.strip} role="group" aria-label={t("team_choose_lineup")}>
             {lineups.map(({ game: other }) => <button key={other.id} type="button" aria-pressed={other.id === game.id}
-                aria-label={`${gameTitle(other)}, ${longDay(other.day)}`} onClick={() => onChoose(other.id)}>
+                aria-label={`${gameTitle(other, t)}, ${longDay(other.day)}`} onClick={() => onChoose(other.id)}>
                 <Rival game={other} teamId={teamId} />
                 <b>{other.score?.home}:{other.score?.away}</b>
                 {shortDay(other.day, locale, { month: "numeric" })}
@@ -84,7 +84,8 @@ export default function TeamLineup({ lineup: { game, formation, rows, cameOn }, 
             <Link href={`/match/${game.id}?date=${game.day}`} prefetch={false}>{t("team_game_page")}<span aria-hidden="true"> ›</span></Link>
         </div>
         <p className={s.about}>
-            <b>{gameTitle(game)}</b>, {competitionName(game.competition, t)}{formation && `, ${t("team_formation").replace("{formation}", formation)}`}
+            <b>{gameTitle(game, t)}</b>, {competitionName(game.competition, t)}
+            {formation && <>, <span className={s.formation}>{t("team_formation").replace("{formation}", formation)}</span></>}
         </p>
         <Pitch rows={rows} label={title} />
         {legend.length > 0 && <p className={s.note}>{legend.join(" ")}</p>}

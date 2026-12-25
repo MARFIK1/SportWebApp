@@ -7,7 +7,6 @@ import { buildLeagueView, type LeagueGame } from "@/app/league/[slug]/leagueView
 import type { StandingRow } from "@/app/util/data/dataService";
 import translations, { getTranslations } from "@/app/util/i18n/translations";
 import { getCompetitionBySlug } from "@/app/util/league/leagueRegistry";
-import { teamLabel } from "@/app/util/predictions/worldCupSlotNames";
 import { detectTournamentGroups, withWorldCupLetters } from "@/app/util/tournament/tournamentGroups";
 import type { PredictionReport } from "@/types/predictions";
 import type { SofascoreMatch } from "@/types/sofascore";
@@ -93,10 +92,14 @@ describe("data of the league page", () => {
             planned(1, "2026-12-20", 1, 2, names(1, 2)), planned(2, "2026-12-20", 3, 4, names(3, 4)),
             planned(3, "2026-12-21", 1, 3, { ...names(1, 3), round: 2 }),
             planned(4, "2026-12-20", 5, 6), planned(5, "2026-12-21", 6, 7, { round: 2 }),
-        ], "fifa-world-cup");
+        ], "fifa-world-cup", { "2026-12-20": [forecast(2, "AWAY")] });
         expect(built.groups.map(({ rows }) => rows.length)).toEqual([4, 3]);
         expect(built.groups[0].rows.every(({ played, points }) => played === 0 && points === 0)).toBe(true);
         expect(built.currentStage).toBe("league_stage_groups");
+        const page = render(built);
+        expect(page).toContain("|3|RPA|0|0:0|0|");
+        expect(page).toContain("|Korea Południowa|Czechy|Typ: wygrają Czechy|");
+        expect(page).not.toMatch(/Mexico|South|Czechia/);
     });
 
     it("starts from all stages when nothing is left to play", () => {
@@ -147,9 +150,9 @@ describe("league page", () => {
         expect(render(cup, `team=1&stage=${quarter}`)).toContain("|4 kwi|T1|2|:|1|T2|");
         expect(render(cup, `team=1&stage=${quarter}`)).not.toContain("T4");
         const nothing = render(cup, `team=2&stage=${final}`);
-        expect(nothing).toContain("|T2 nie ma meczów w tym etapie.|Wszystkie etapy|");
+        expect(nothing).toContain("|T2: brak meczów w tym etapie.|Wszystkie etapy|");
         // The last stage leads only back.
-        expect(nothing).toContain("|‹ |Ćwierćfinały|T2 nie ma");
+        expect(nothing).toContain("|‹ |Ćwierćfinały|T2: brak");
         expect(render(cup)).not.toContain("‹");
     });
 
@@ -220,12 +223,6 @@ describe("texts of the league page", () => {
     it("shortens the names of seasons", () => {
         expect(["Premier League 26/27", "EURO 2024", "World Cup Qualification, UEFA 2026", "2013", "Clausura"].map(shortSeason))
             .toEqual(["26/27", "2024", "2026", "2013", "Clausura"]);
-    });
-
-    it("explains empty places of the bracket", () => {
-        expect(["2A", "G1", "3A/3B/3F", "W73", "L101", "TBD", "Winner Match 5", "Polska"].map((name) => teamLabel(name, t))).toEqual([
-            "2. z grupy A", "1. z grupy G", "3. z jednej z grup A, B, F", "Zwycięzca meczu 73", "Przegrany meczu 101", "Do ustalenia", "Winner Match 5", "Polska",
-        ]);
     });
 
     it("names days near today and adds the year only when it differs", () => {

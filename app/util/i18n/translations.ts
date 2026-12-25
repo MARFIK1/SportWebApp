@@ -1,9 +1,13 @@
+import { NATIONAL_TEAMS_PL } from "./nationalTeams";
+
 export type Locale = "en" | "pl";
 
 const translations: Record<Locale, Record<string, string>> = {
     en: {
         // Nav
         predictions: "Predictions",
+        search_open: "Search",
+        search_close: "Close search",
         search_placeholder: "Search teams & players...",
         theme_to_light: "Switch to the light theme",
         theme_to_dark: "Switch to the dark theme",
@@ -194,6 +198,7 @@ const translations: Record<Locale, Record<string, string>> = {
         match_no_forecast: "There is no forecast for this match.",
         match_no_result_forecast: "There is no forecast for the result.",
         match_pick_win: "Pick: {team} to win",
+        match_pick_win_plural: "Pick: {team} to win",
         match_pick_draw: "Pick: draw",
         match_side_home: "the home team",
         match_side_draw: "draw",
@@ -376,7 +381,7 @@ const translations: Record<Locale, Record<string, string>> = {
         confidence: "Confidence",
         penalties: "PEN",
         penalty_shootout: "Penalty shootout",
-        won_on_penalties: "won on penalties",
+        won_on_penalties: "{team} won on penalties",
         home_short: "HOME",
         away_short: "AWAY",
         yes: "YES",
@@ -448,9 +453,13 @@ const translations: Record<Locale, Record<string, string>> = {
         competition_europa_league: "Europa League",
         competition_conference_league: "Conference League",
         competition_super_cup: "UEFA Super Cup",
+        competition_super_cup_short: "Super Cup",
         competition_world_cup: "World Cup",
+        competition_world_cup_short: "World Cup",
         competition_world_cup_qualifiers: "World Cup qualifiers",
+        competition_world_cup_qualifiers_short: "WC qualifiers",
         competition_euro: "Euro",
+        competition_euro_short: "Euro",
         competition_euro_qualifiers: "Euro qualifiers",
         competition_nations_league: "Nations League",
         team_competitions: "Competitions",
@@ -576,8 +585,12 @@ const translations: Record<Locale, Record<string, string>> = {
         tackles: "Tackles",
     },
     pl: {
+        ...NATIONAL_TEAMS_PL,
+
         // Nav
         predictions: "Predykcje",
+        search_open: "Szukaj",
+        search_close: "Zamknij wyszukiwanie",
         search_placeholder: "Szukaj drużyn i graczy...",
         theme_to_light: "Włącz jasny motyw",
         theme_to_dark: "Włącz ciemny motyw",
@@ -768,6 +781,7 @@ const translations: Record<Locale, Record<string, string>> = {
         match_no_forecast: "Nie mamy prognozy na ten mecz.",
         match_no_result_forecast: "Nie mamy prognozy wyniku.",
         match_pick_win: "Typ: wygra {team}",
+        match_pick_win_plural: "Typ: wygrają {team}",
         match_pick_draw: "Typ: remis",
         match_side_home: "gospodarzy",
         match_side_draw: "remis",
@@ -876,7 +890,7 @@ const translations: Record<Locale, Record<string, string>> = {
         league_go_to_group: "Przejdź do grupy",
         league_all_teams: "Wszystkie drużyny",
         league_team_page: "Strona drużyny",
-        league_team_not_in_stage: "{team} nie ma meczów w tym etapie.",
+        league_team_not_in_stage: "{team}: brak meczów w tym etapie.",
         league_see_results: "Zobacz wyniki",
         league_more_upcoming: "Pokaż kolejne mecze",
         league_more_results: "Pokaż starsze mecze",
@@ -950,7 +964,7 @@ const translations: Record<Locale, Record<string, string>> = {
         confidence: "Pewność",
         penalties: "Karne",
         penalty_shootout: "Konkurs karnych",
-        won_on_penalties: "wygrał po karnych",
+        won_on_penalties: "{team}: wygrana po karnych",
         home_short: "GOSP.",
         away_short: "GOŚCIE",
         yes: "TAK",
@@ -1023,9 +1037,13 @@ const translations: Record<Locale, Record<string, string>> = {
         competition_europa_league: "Liga Europy",
         competition_conference_league: "Liga Konferencji",
         competition_super_cup: "Superpuchar Europy",
+        competition_super_cup_short: "Superpuchar",
         competition_world_cup: "Mistrzostwa Świata",
+        competition_world_cup_short: "MŚ",
         competition_world_cup_qualifiers: "Eliminacje MŚ",
+        competition_world_cup_qualifiers_short: "Eliminacje MŚ",
         competition_euro: "Mistrzostwa Europy",
+        competition_euro_short: "ME",
         competition_euro_qualifiers: "Eliminacje ME",
         competition_nations_league: "Liga Narodów",
         team_competitions: "Rozgrywki",

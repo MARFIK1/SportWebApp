@@ -6,6 +6,7 @@ import { useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { useLanguage } from "@/app/components/common/LanguageProvider";
 import TeamLogo from "@/app/components/common/TeamLogo";
+import { teamLabel } from "@/app/util/i18n/teamLabel";
 import LeagueGames from "./LeagueGames";
 import { PointsMap, Standings, ZoneKey } from "./LeagueTable";
 import { zoneRanges } from "./leagueDisplay";
@@ -73,7 +74,8 @@ export default function LeagueBoard({ view, today }: { view: LeagueView; today: 
     const played = table?.rows.map((row) => row.played) ?? [];
     const [fewest, most] = [Math.min(...played), Math.max(...played)];
     const tableName = t(stages.length > 0 ? "league_phase_table" : "league_tab_table");
-    const teamName = games.flatMap(({ home, away }) => [home, away]).find(({ id }) => id !== null && id === team)?.name;
+    const chosen = games.flatMap(({ home, away }) => [home, away]).find(({ id }) => id !== null && id === team);
+    const teamName = chosen && teamLabel(chosen.name, t);
     const stageNames = new Map(stages.map(({ key, labelKey, round }) => [key, t(labelKey).replace("{round}", String(round))]));
     const stageIndex = stages.findIndex(({ key }) => key === stage);
     const [before, after] = stageIndex < 0 ? [] : [stages[stageIndex - 1], stages[stageIndex + 1]];
@@ -124,7 +126,7 @@ export default function LeagueBoard({ view, today }: { view: LeagueView; today: 
                 {skipTable}
                 <div className={s.groups}>{groups.map(({ key, letter, rows }) => <div key={key}>
                     {letter && <h3 id={`group-${letter}`} tabIndex={-1}>{t("group")} {letter}</h3>}
-                    <Standings rows={rows} compact caption={letter ? `${t("group")} ${letter}` : rows.map((row) => row.teamName).join(", ")} {...choice} />
+                    <Standings rows={rows} compact caption={letter ? `${t("group")} ${letter}` : rows.map((row) => teamLabel(row.teamName, t)).join(", ")} {...choice} />
                 </div>)}</div>
             </section>}
 

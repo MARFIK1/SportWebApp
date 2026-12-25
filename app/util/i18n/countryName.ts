@@ -1,23 +1,5 @@
+import { NATIONAL_TEAMS_PL } from "./nationalTeams";
 import type { Locale } from "./translations";
-
-/** Names from the data that the standard list of countries does not have or calls differently. */
-const OTHER_NAMES: Record<string, string> = {
-    england: "Anglia",
-    scotland: "Szkocja",
-    wales: "Walia",
-    "northern ireland": "Irlandia Północna",
-    "republic of ireland": "Irlandia",
-    "czech republic": "Czechy",
-    turkey: "Turcja",
-    "cote d ivoire": "Wybrzeże Kości Słoniowej",
-    "ivory coast": "Wybrzeże Kości Słoniowej",
-    "dr congo": "Demokratyczna Republika Konga",
-    "congo republic": "Kongo",
-    "cabo verde": "Republika Zielonego Przylądka",
-    "south africa": "RPA",
-    palestine: "Palestyna",
-    "chinese taipei": "Tajwan",
-};
 
 const simple = (name: string) => name.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase()
     .replace(/&/g, "and").replace(/[^a-z]+/g, " ").trim();
@@ -36,10 +18,9 @@ function countryCodes(): Map<string, string> {
     return codes;
 }
 
-/** The data has English names of countries. A name that is not known stays as it is. */
+/** The country of a player, which can be one without a national team in the app. A name that is not known stays as it is. */
 export function countryName(name: string, locale: Locale): string {
     if (locale === "en") return name;
-    const key = simple(name);
-    const code = countryCodes().get(key);
-    return OTHER_NAMES[key] ?? (code && new Intl.DisplayNames([locale], { type: "region" }).of(code)) ?? name;
+    const code = countryCodes().get(simple(name));
+    return NATIONAL_TEAMS_PL[name] ?? (code && new Intl.DisplayNames([locale], { type: "region" }).of(code)) ?? name;
 }

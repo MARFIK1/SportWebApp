@@ -22,6 +22,11 @@ html, body {
     scrollbar-width: thin;
 }
 
+/* Keeps what the keyboard or a link scrolls to from ending up under the top bar of a phone. */
+html {
+    scroll-padding-top: 4rem;
+}
+
 * {
     scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
     scrollbar-width: thin;

@@ -7,6 +7,7 @@ import TeamLogo from "@/app/components/common/TeamLogo";
 import { shortDay } from "@/app/league/[slug]/leagueDisplay";
 import { formatRating } from "@/app/team/[id]/TeamLineup";
 import { countText } from "@/app/util/i18n/countText";
+import { teamLabel } from "@/app/util/i18n/teamLabel";
 import { comparedGames, ratingRange, spreadRatings } from "./playerChart";
 import type { PlayerView } from "./playerView";
 import s from "./Player.module.css";
@@ -46,7 +47,7 @@ export default function PlayerRatings({ view: { games: allGames, surname }, toda
                 const places = spreadRatings(teammates.map((other) => other.rating), rating, range);
                 const average = formatRating(teamAverage!, locale);
                 const label = [
-                    `${rival.name}, ${shortDay(game.day, locale, { today, month: "long" })}`,
+                    `${teamLabel(rival.name, t)}, ${shortDay(game.day, locale, { today, month: "long" })}`,
                     rating !== null ? `${t("player_rating").toLowerCase()} ${formatRating(rating, locale)}` : t("team_did_not_play"),
                     `${t("player_team_average")} ${average}`,
                 ].join(", ");

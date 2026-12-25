@@ -9,9 +9,7 @@ const SCROLL_DELTA_PX = 8;
 
 export default function AppHeader() {
     const [hidden, setHidden] = useState(false);
-    const [headerHeight, setHeaderHeight] = useState(0);
     const frame = useRef<number | null>(null);
-    const headerRef = useRef<HTMLElement | null>(null);
     const lastScrollY = useRef(0);
     const lastTouchY = useRef<number | null>(null);
 
@@ -153,45 +151,16 @@ export default function AppHeader() {
         };
     }, []);
 
-    useEffect(() => {
-        const mediaQuery = window.matchMedia(MOBILE_QUERY);
-
-        const syncHeaderHeight = () => {
-            const height = headerRef.current?.offsetHeight ?? 0;
-            setHeaderHeight(mediaQuery.matches ? height : 0);
-            // Keeps what the keyboard or a link scrolls to from ending up under the header.
-            document.documentElement.style.scrollPaddingTop = `${height + 8}px`;
-        };
-
-        syncHeaderHeight();
-
-        const resizeObserver = new ResizeObserver(syncHeaderHeight);
-
-        if (headerRef.current) {
-            resizeObserver.observe(headerRef.current);
-        }
-
-        window.addEventListener("resize", syncHeaderHeight);
-        mediaQuery.addEventListener("change", syncHeaderHeight);
-
-        return () => {
-            resizeObserver.disconnect();
-            window.removeEventListener("resize", syncHeaderHeight);
-            mediaQuery.removeEventListener("change", syncHeaderHeight);
-        };
-    }, []);
-
     return (
         <>
             <header
-                ref={headerRef}
-                className={`fixed inset-x-0 top-0 z-30 w-full min-w-0 border-b border-gray-200/80 bg-white/85 p-3 backdrop-blur-xl transition-transform duration-200 ease-out dark:border-white/10 dark:bg-[#0b1220]/85 sm:relative sm:translate-y-0 ${
+                className={`fixed inset-x-0 top-0 z-30 h-14 w-full min-w-0 border-b border-gray-200/80 bg-white/85 px-3 backdrop-blur-xl transition-transform duration-200 ease-out has-[:focus-visible]:translate-y-0 dark:border-white/10 dark:bg-[#0b1220]/85 sm:relative sm:h-auto sm:translate-y-0 sm:p-3 ${
                     hidden ? "-translate-y-full" : "translate-y-0"
                 }`}
             >
                 <Navbar />
             </header>
-            <div className="shrink-0 sm:hidden" style={{ height: headerHeight }} aria-hidden="true" />
+            <div className="h-14 shrink-0 sm:hidden" aria-hidden="true" />
         </>
     );
 }

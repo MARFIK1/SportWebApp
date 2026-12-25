@@ -4,6 +4,7 @@ import { useLayoutEffect, useRef } from "react";
 import { useLanguage } from "@/app/components/common/LanguageProvider";
 import { bucketRange, formatPercent, similarPicks } from "@/app/predictions/predictionBoard";
 import type { ConsensusConfidenceBucketRow } from "@/app/util/data/predictionService";
+import { pickToWin } from "@/app/util/i18n/teamLabel";
 import { OUTCOMES } from "@/app/util/predictions/confidence";
 import type { ScorePair } from "@/app/util/predictions/matchResult";
 import type { MatchResult, PredictionVariantKey } from "@/types/predictions";
@@ -69,7 +70,7 @@ export default function ForecastPitch({ homeTeam, awayTeam, status, score90, aft
     return <>
         <div className={s.call}>
             <h2>
-                {pick === "DRAW" ? t("match_pick_draw") : t("match_pick_win").replace("{team}", team(pick))}
+                {pick === "DRAW" ? t("match_pick_draw") : pickToWin(team(pick), t)}
                 {verdict && <>. <span data-verdict={verdict}>{t(verdict)}.</span></>}
             </h2>
             {switcher}

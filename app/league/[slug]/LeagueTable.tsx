@@ -3,7 +3,9 @@
 import type { CSSProperties } from "react";
 import { useLanguage } from "@/app/components/common/LanguageProvider";
 import TeamLogo from "@/app/components/common/TeamLogo";
+import TeamName from "@/app/components/common/TeamName";
 import type { StandingRow } from "@/app/util/data/dataService";
+import { teamLabel } from "@/app/util/i18n/teamLabel";
 import { pointLevels, type ZoneRange } from "./leagueDisplay";
 import s from "./League.module.css";
 
@@ -22,9 +24,10 @@ const POINT_GAP = 12;
 const GAPS_HEIGHT = 300;
 
 function TeamButton({ row, team, onChoose }: { row: StandingRow } & TeamChoice) {
+    const { t } = useLanguage();
     return <button type="button" className={s.team} aria-pressed={row.teamId === team} onClick={(event) => onChoose(row.teamId, event.currentTarget)}>
         <TeamLogo teamId={row.teamId} alt="" size={24} className={s.crest} />
-        <span>{row.teamName}</span>
+        <span><TeamName label={teamLabel(row.teamName, t)} /></span>
     </button>;
 }
 

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { Metadata } from "next";
+import { competitionName } from "@/app/util/league/competitionName";
 import { getAllCompetitions, resolveCompetitionByDataPath, type Competition } from "@/app/util/league/leagueRegistry";
 import { buildMatchLookupMaps, computeStandings, findMatchInCompetitions, findMatchInTeamHistory, listSeasonFiles, loadAllSeasons, loadSeasonMatches, loadTeamHistory, loadUpcomingMatches, resolveLeagueTableContext } from "@/app/util/data/dataService";
 import { getMatchPrediction, loadConsensusConfidenceBuckets, loadPredictionReport, loadAnalysisReport, loadMatchEventSnapshot, loadMatchLineupSnapshot } from "@/app/util/data/predictionService";
@@ -15,7 +16,9 @@ import TeamsPanel from "./TeamsPanel";
 import MatchTabs, { type MatchTab } from "./MatchTabs";
 import MatchStatistics, { type StatItem } from "./MatchStatistics";
 import { getServerLocale, getServerT } from "@/app/util/i18n/getLocale";
+import { teamLabel } from "@/app/util/i18n/teamLabel";
 import { getTranslations } from "@/app/util/i18n/translations";
+import { getTeamFavoriteKey } from "@/app/util/favorites/favorites";
 import { normalizeReportDate } from "@/app/util/data/dateUtils";
 import { isFinishedMatchStatus } from "@/app/util/data/matchStatus";
 import MatchPredictionVariantProvider from "./MatchPredictionVariantProvider";
@@ -30,7 +33,7 @@ import TournamentContext from "./TournamentContext";
 import { computeWorldCupBracketSlots, detectWorldCupFormat } from "./bracketConfig";
 import { findPredictionMatch, hasMatchForecast, repairMatchAnalysis, resolveMatchDisplayState } from "./matchData";
 import { parseScorePair, resolveSofascoreMatchResult, scoreAfter90 } from "@/app/util/predictions/matchResult";
-import { isWorldCupPlaceholderTeamName, teamLabel } from "@/app/util/predictions/worldCupSlotNames";
+import { isWorldCupPlaceholderTeamName } from "@/app/util/predictions/worldCupSlotNames";
 import { buildWorldCupSlotCandidatePairs, candidatePairForWinnerPlaceholder, formatWorldCupSlotCandidatePair, resolveWorldCupCandidatePlaceholderName, resolveWorldCupPredictionMatches, type WorldCupSlotCandidatePair } from "@/app/util/predictions/worldCupSlotResolver";
 import s from "./Match.module.css";
 
@@ -190,8 +193,7 @@ function resolveSeasonMatches(match: SofascoreMatch, matches: SofascoreMatch[]):
 
 function resolveWorldCupCompetition(competition: Competition, competitions: Competition[]): Competition | null {
     if (competition.slug === "fifa-world-cup") return competition;
-    const competitionName = competition.name.toLowerCase();
-    if (!competitionName.includes("world cup")) return null;
+    if (!competition.name.toLowerCase().includes("world cup")) return null;
     return competitions.find((comp) => comp.slug === "fifa-world-cup") ?? null;
 }
 
@@ -386,7 +388,7 @@ function resolveReportBackedSeasonMatches(
 }
 
 function displayTeamName(teamName: string, candidatePair: WorldCupSlotCandidatePair | null, t: (key: string) => string): string {
-    return candidatePair ? formatWorldCupSlotCandidatePair(candidatePair, " / ") : teamLabel(teamName, t);
+    return candidatePair ? formatWorldCupSlotCandidatePair(candidatePair, " / ", name => teamLabel(name, t)) : teamLabel(teamName, t);
 }
 
 function resolvePredictionCandidateNames(match: PredictionMatch, candidatePairs: Map<number, WorldCupSlotCandidatePair>): PredictionMatch {
@@ -399,7 +401,10 @@ function resolvePredictionCandidateNames(match: PredictionMatch, candidatePairs:
 function headerTeam(id: number, sourceName: string, name: string, pair: WorldCupSlotCandidatePair | null, form: HeaderTeam["form"]): HeaderTeam {
     const candidates = pair ? (pair.winner ? [pair.winner] : [pair.home, pair.away]).map(({ teamId }) => ({ teamId })) : undefined;
     // A place without a team has no crest, page or star.
-    return { id, name, candidates: candidates ?? (isWorldCupPlaceholderTeamName(sourceName) ? [] : undefined), form };
+    return {
+        id, name, favoriteKey: getTeamFavoriteKey(id > 0 ? id : null, sourceName),
+        candidates: candidates ?? (isWorldCupPlaceholderTeamName(sourceName) ? [] : undefined), form,
+    };
 }
 
 export async function generateMetadata({ params, searchParams }: PageProps): Promise<Metadata> {
@@ -540,7 +545,7 @@ export default async function Match({ params, searchParams }: PageProps) {
     const rawAnalysis = analysisReport?.matches?.[analysisKey] ?? analysisReport?.matches?.[sourceAnalysisKey] ?? null;
     const { displayStatus, displayHomeScore, displayAwayScore, normalTimeScore, penaltyScore, wentToExtraTime, decidedByPenalties, actualResult, isFinished } = resolveMatchDisplayState(match, predMatch);
     const penaltyWinnerName = decidedByPenalties && actualResult
-        ? (actualResult === "HOME" ? match.home_team : actualResult === "AWAY" ? match.away_team : null)
+        ? (actualResult === "HOME" ? displayHomeTeam : actualResult === "AWAY" ? displayAwayTeam : null)
         : null;
     const isInProgress = displayStatus === "inprogress";
     const matchStats = isFinished ? buildMatchStats(match) : [];
@@ -611,7 +616,8 @@ export default async function Match({ params, searchParams }: PageProps) {
     const part = (type: string) => kickoffParts.find(item => item.type === type)?.value;
     const kickoffTime = hasKickoff ? `${part("hour")}:${part("minute")}` : predMatch?.start_time?.match(/^\d{1,2}:\d{2}$/)?.[0];
     const zone = part("timeZoneName");
-    const dayLabel = hasKickoff ? new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", year: "numeric", timeZone: "Europe/Warsaw" }).format(kickoff) : match.date.slice(0, 10);
+    const dayLabel = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", year: "numeric", timeZone: "Europe/Warsaw" })
+        .format(hasKickoff ? kickoff : new Date(match.date.slice(0, 10)));
     const score90 = scoreAfter90({ isFinished, normalTimeScore, wentToExtraTime, decidedByPenalties },
         displayHomeScore != null && displayAwayScore != null ? { home: displayHomeScore, away: displayAwayScore } : null);
     const after90 = wentToExtraTime || decidedByPenalties;
@@ -623,7 +629,7 @@ export default async function Match({ params, searchParams }: PageProps) {
         statusText,
         wentToExtraTime && normalTimeScore ? `${t("match_after_90")} ${normalTimeScore.home}:${normalTimeScore.away}` : null,
         penaltyScore ? `${t("match_penalties")} ${penaltyScore.home}:${penaltyScore.away}` : null,
-        penaltyWinnerName ? `${penaltyWinnerName} ${t("won_on_penalties")}` : null,
+        penaltyWinnerName && t("won_on_penalties").replace("{team}", penaltyWinnerName),
         isFinished && match.home_score_ht != null && match.away_score_ht != null ? `${t("match_at_half_time")} ${match.home_score_ht}:${match.away_score_ht}` : null,
         [dayLabel, finalScore && kickoffTime, zone].filter(Boolean).join(", "),
     ].filter((note): note is string => Boolean(note));
@@ -657,7 +663,7 @@ export default async function Match({ params, searchParams }: PageProps) {
                 h2hStats={h2hStats} />}
             table={leagueStandings.length > 0 && <LeagueTableExcerpt standings={leagueStandings}
                 homeTeamId={match.home_team_id} awayTeamId={match.away_team_id} leagueName={competition.name} leagueSlug={competition.slug}
-                playoffMatches={leaguePlayoffMatches} t={t} />} />,
+                playoffMatches={leaguePlayoffMatches} locale={locale} t={t} />} />,
     };
     const forecastTab: MatchTab | null = !displayPredMatch ? null : isFinished ? {
         key: "check", label: t("match_tab_check"),
@@ -677,7 +683,7 @@ export default async function Match({ params, searchParams }: PageProps) {
             <nav aria-label={t("match_path")} className={s.path}>
                 <Link href={`/?${backParams}#match-${eventId}`} prefetch={false}><span aria-hidden="true">‹ </span>{t("matchday_schedule")}</Link>
                 <span>
-                    <Link href={`/league/${competition.slug}`} prefetch={false}>{competition.name}</Link>
+                    <Link href={`/league/${competition.slug}`} prefetch={false}>{competitionName(competition, t)}</Link>
                     {match.round > 0 && `, ${t(competition.compType === "league" ? "match_league_round" : "match_cup_round")} ${match.round}`}
                 </span>
             </nav>
@@ -697,6 +703,7 @@ export default async function Match({ params, searchParams }: PageProps) {
                 currentMatch={match}
                 competitionSlug={contextCompetition.slug}
                 predictionMatches={predictionMatches}
+                locale={locale}
                 t={t}
             />}
         </div>
