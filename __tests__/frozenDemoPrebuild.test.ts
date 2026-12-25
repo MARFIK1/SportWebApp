@@ -72,6 +72,9 @@ describe("frozen demo prebuild helpers", () => {
         ];
 
         expect(snapshotHelpers.selectLatestPlayerCandidate(candidates, 2026)).toBe("players_25_26.json");
+        const tournaments = [["players_2026.json", "2026"], ["players_world_cup_2022.json", "World Cup 2022"]]
+            .map(([fileName, season]) => ({ fileName, year: snapshotHelpers.seasonEndYear(season) }));
+        expect(snapshotHelpers.selectLatestPlayerCandidate(tournaments, Infinity)).toBe("players_2026.json");
     });
 
     it("removes host-specific paths from exported metadata", () => {

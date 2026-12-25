@@ -185,7 +185,7 @@ export default function AppHeader() {
         <>
             <header
                 ref={headerRef}
-                className={`fixed inset-x-0 top-0 z-30 w-full min-w-0 border-b border-gray-200/80 bg-white/85 p-3 backdrop-blur-xl transition-transform duration-200 ease-out dark:border-white/10 dark:bg-[#0b1220]/85 sm:sticky sm:translate-y-0 ${
+                className={`fixed inset-x-0 top-0 z-30 w-full min-w-0 border-b border-gray-200/80 bg-white/85 p-3 backdrop-blur-xl transition-transform duration-200 ease-out dark:border-white/10 dark:bg-[#0b1220]/85 sm:relative sm:translate-y-0 ${
                     hidden ? "-translate-y-full" : "translate-y-0"
                 }`}
             >

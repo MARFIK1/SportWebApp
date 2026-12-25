@@ -3,6 +3,7 @@ import path from "path";
 import { cache } from "../serverCache";
 import { readJson } from "./fileUtils";
 import { Competition } from "../league/leagueRegistry";
+import { compareSeasonLabels, resolveSeasonSelection } from "../league/seasonResolver";
 import { SofascoreMatch, SofascoreMatchFile, SofascoreUpcomingMatch, SofascoreUpcomingFile } from "@/types/sofascore";
 import { deriveRegularScore, resultFromScorePair, scorePairFromValues } from "@/app/util/predictions/matchResult";
 import { isFinishedMatchStatus, isInactiveMatchStatus } from "./matchStatus";
@@ -92,6 +93,16 @@ export function loadUpcomingMatches(competition: Competition): SofascoreUpcoming
     }
 
     return allUpcoming;
+}
+
+/** Matches of all seasons. An upcoming match without a season belongs to the newest one. */
+export function loadCompetitionMatches(competition: Competition): SofascoreMatch[] {
+    const played = loadAllSeasons(competition);
+    const upcoming = loadUpcomingMatches(competition);
+    const newestSeason = upcoming.some(({ season }) => !season?.trim()) ? resolveSeasonSelection(played).selectedSeason : "";
+    return [...played, ...upcoming.map((match) => ({
+        ...match, season: match.season?.trim() || newestSeason || match.date.slice(0, 4),
+    }) as unknown as SofascoreMatch)];
 }
 
 function readNumericId(value: unknown): number | null {
@@ -447,57 +458,10 @@ export function loadLatestPlayers(competition: Competition): Record<string, Play
         return data?.teams ?? {};
     }
 
-    const seasons = listSeasonFiles(competition);
-    if (seasons.length === 0) return {};
-    const latest = seasons.sort().pop()!;
-    return loadPlayers(competition, latest);
-}
-
-export interface TeamCompetitionData {
-    competition: Competition;
-    season: string;
-    matches: SofascoreMatch[];
-    standing: StandingRow | null;
-}
-
-function latestTeamSeason(matches: SofascoreMatch[], teamId: number): string {
-    const seasons = new Set<string>();
-
-    for (const match of matches) {
-        if (match.season && (match.home_team_id === teamId || match.away_team_id === teamId)) {
-            seasons.add(match.season);
-        }
-    }
-
-    return Array.from(seasons).sort().pop() ?? "";
-}
-
-export function findTeamData(teamId: number, competitions: Competition[]): { teamName: string; data: TeamCompetitionData[] } {
-    let teamName = "";
-    const data: TeamCompetitionData[] = [];
-
-    for (const comp of competitions) {
-        const allMatches = loadAllSeasons(comp);
-        const season = latestTeamSeason(allMatches, teamId);
-        if (!season) continue;
-
-        const matches = allMatches.filter((m) => m.season === season);
-        const teamMatches = matches.filter((m) => m.home_team_id === teamId || m.away_team_id === teamId);
-        if (teamMatches.length === 0) continue;
-
-        if (!teamName) {
-            const first = teamMatches[0];
-            teamName = first.home_team_id === teamId ? first.home_team : first.away_team;
-        }
-
-        const tableContext = comp.compType === "league" ? resolveLeagueTableContext(matches) : null;
-        const standings = computeStandings(tableContext?.standingsMatches ?? matches);
-        const standing = standings.find((r) => r.teamId === teamId) ?? null;
-
-        data.push({ competition: comp, season, matches: teamMatches, standing });
-    }
-
-    return { teamName, data };
+    // Files of tournaments have names like "2026" and "world_cup_2022", so their order is not alphabetical.
+    const label = (file: string) => file.replaceAll("_", " ");
+    const latest = listSeasonFiles(competition).sort((a, b) => compareSeasonLabels(label(a), label(b))).pop();
+    return latest ? loadPlayers(competition, latest) : {};
 }
 
 export function findPlayerInCompetitions(playerId: number, competitions: Competition[]): { player: PlayerInfo; competition: Competition } | null {

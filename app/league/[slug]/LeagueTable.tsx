@@ -12,7 +12,8 @@ export interface TeamChoice {
     onChoose: (team: number, button: HTMLElement) => void;
 }
 
-const FORM: Record<string, [string, string]> = {
+/** Texts of a result: the letter and the word. */
+export const FORM: Record<string, [string, string]> = {
     W: ["wins_short", "match_won"], D: ["draws_short", "match_drawn"], L: ["losses_short", "match_lost"],
 };
 

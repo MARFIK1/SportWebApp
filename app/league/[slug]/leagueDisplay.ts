@@ -54,11 +54,16 @@ export function firstDays(games: LeagueGame[], atLeast: number): LeagueGame[] {
     return games.length - end <= 2 ? games : games.slice(0, end);
 }
 
+/** The text of a day next to today. */
+export function nearDayKey(day: string, today: string): string | undefined {
+    const daysAhead = (Date.parse(`${day}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86_400_000;
+    return { "-1": "league_yesterday", 0: "league_today", 1: "league_tomorrow" }[daysAhead];
+}
+
 /** The day of a list of matches, such as "Tomorrow, 20 December" or "Saturday, 24 May 2025". */
 export function dayLabel(day: string, today: string, locale: string, t: Translate): string {
     const date = new Date(`${day}T00:00:00Z`);
-    const daysAhead = (date.getTime() - Date.parse(`${today}T00:00:00Z`)) / 86_400_000;
-    const near = { "-1": "league_yesterday", 0: "league_today", 1: "league_tomorrow" }[daysAhead];
+    const near = nearDayKey(day, today);
     const format = new Intl.DateTimeFormat(locale === "en" ? "en-GB" : locale, {
         weekday: near ? undefined : "long", day: "numeric", month: "long",
         year: day.slice(0, 4) === today.slice(0, 4) ? undefined : "numeric", timeZone: "UTC",
@@ -66,7 +71,9 @@ export function dayLabel(day: string, today: string, locale: string, t: Translat
     return near ? `${t(near)}, ${format.format(date)}` : format.format(date);
 }
 
-/** The day in a row of a match, such as "20 Dec". */
-export function shortDay(day: string, locale: string): string {
-    return new Intl.DateTimeFormat(locale === "en" ? "en-GB" : locale, { day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(`${day}T00:00:00Z`));
+/** The day in a row of a match, such as "20 Dec", with the year only when it differs from the year of today. */
+export function shortDay(day: string, locale: string, { today = day, month = "short" }: { today?: string; month?: "short" | "long" | "numeric" } = {}): string {
+    return new Intl.DateTimeFormat(locale === "en" ? "en-GB" : locale, {
+        day: "numeric", month, year: day.slice(0, 4) === today.slice(0, 4) ? undefined : "numeric", timeZone: "UTC",
+    }).format(new Date(`${day}T00:00:00Z`));
 }

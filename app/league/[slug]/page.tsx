@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import { getCompetitionBySlug } from "@/app/util/league/leagueRegistry";
 import { resolveSeasonSelection } from "@/app/util/league/seasonResolver";
 import { todayYmd } from "@/app/util/data/dateUtils";
-import { loadAllSeasons, loadUpcomingMatches } from "@/app/util/data/dataService";
+import { loadCompetitionMatches } from "@/app/util/data/dataService";
 import { loadPredictionReport } from "@/app/util/data/predictionService";
 import { normalizeWorldCupTournamentMatches } from "@/app/util/tournament/worldCupTournamentView";
 import type { PredictionMatch } from "@/types/predictions";
@@ -51,12 +51,7 @@ export default async function LeaguePage({ params, searchParams }: PageProps) {
         );
     }
 
-    const played = loadAllSeasons(competition);
-    const newestSeason = resolveSeasonSelection(played).selectedSeason;
-    const upcoming = loadUpcomingMatches(competition).map((match) => ({
-        ...match, season: match.season?.trim() || newestSeason || match.date.slice(0, 4),
-    }) as unknown as SofascoreMatch);
-    const { seasons, selectedSeason, matches } = resolveSeasonSelection([...played, ...upcoming], season);
+    const { seasons, selectedSeason, matches } = resolveSeasonSelection(loadCompetitionMatches(competition), season);
     const today = todayYmd();
     const view = buildLeagueView({
         competition,

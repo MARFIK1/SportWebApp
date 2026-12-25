@@ -1,10 +1,12 @@
 import type { MatchLineupPlayer } from "@/types/matchLineups";
 
-function normalizedPosition(player: MatchLineupPlayer): string {
+function normalizedPosition(player: Pick<MatchLineupPlayer, "position">): string {
     return (player.position ?? "").trim().toUpperCase();
 }
 
-function positionGroup(player: MatchLineupPlayer): "G" | "D" | "M" | "F" | "U" {
+export type PositionGroup = "G" | "D" | "M" | "F" | "U";
+
+export function positionGroup(player: Pick<MatchLineupPlayer, "position">): PositionGroup {
     const position = normalizedPosition(player);
     if (position.startsWith("G")) return "G";
     if (position.startsWith("D")) return "D";

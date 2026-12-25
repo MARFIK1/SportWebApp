@@ -108,21 +108,17 @@ function snapshotMetadata(metadata, sourceMatches, retainedMatches, removed) {
 }
 
 function selectPlayerFile(playersDir, fileNames, retainedMatches) {
-    if (fileNames.length === 0) return null;
-    if (!DATA_CUTOFF) return fileNames[fileNames.length - 1];
-    if (retainedMatches.length === 0) return null;
+    if (fileNames.length === 0 || (DATA_CUTOFF && retainedMatches.length === 0)) return null;
 
-    const latestMatchYear = Math.max(...retainedMatches.map((match) => Number(matchYmd(match, playersDir).slice(0, 4))));
-    const candidates = [];
-    for (const fileName of fileNames) {
-        const filePath = path.join(playersDir, fileName);
-        const payload = readJsonIfExists(filePath);
-        const year = seasonEndYear(payload?.metadata?.season ?? fileName);
-        if (year !== null && year <= latestMatchYear) {
-            candidates.push({ fileName, year });
-        }
-    }
-    return selectLatestPlayerCandidate(candidates, latestMatchYear);
+    // The order of names is not the order of seasons: "players_world_cup_2022" comes after "players_2026".
+    const latestMatchYear = DATA_CUTOFF
+        ? Math.max(...retainedMatches.map((match) => Number(matchYmd(match, playersDir).slice(0, 4))))
+        : Infinity;
+    const candidates = fileNames.map((fileName) => ({
+        fileName,
+        year: seasonEndYear(readJsonIfExists(path.join(playersDir, fileName))?.metadata?.season ?? fileName),
+    }));
+    return selectLatestPlayerCandidate(candidates, latestMatchYear) ?? (DATA_CUTOFF ? null : fileNames[fileNames.length - 1]);
 }
 
 function trimMatch(m) {

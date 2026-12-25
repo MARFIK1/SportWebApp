@@ -2,7 +2,7 @@ import { computeWorldCupBracketSlots, detectWorldCupFormat } from "@/app/match/[
 import { toBoardRow } from "@/app/predictions/predictionBoard";
 import { computeStandings, resolveLeagueTableContext, type StandingRow } from "@/app/util/data/dataService";
 import { isFinishedMatchStatus, isInactiveMatchStatus, isLiveMatchStatus, normalizeMatchStatus } from "@/app/util/data/matchStatus";
-import { resolveCompetitionSections } from "@/app/util/league/competitionTableView";
+import { resolveCompetitionSections, type CompetitionSections } from "@/app/util/league/competitionTableView";
 import type { Competition } from "@/app/util/league/leagueRegistry";
 import { getStandingTeamZones, getStandingZones, getTeamStandingZone, standingZoneLabelKey } from "@/app/util/league/leagueRules";
 import { kickoffTime } from "@/app/util/predictions/kickoff";
@@ -108,6 +108,16 @@ function groupRows(group: TournamentGroup): StandingRow[] {
     }))];
 }
 
+/** The table or the groups of one season. */
+export function buildTables(sections: CompetitionSections, competition: Competition, season: string): Pick<LeagueView, "table" | "groups"> {
+    return {
+        table: sections.tableMatches && buildTable(sections.tableMatches, competition, season),
+        groups: (sections.groups ?? []).map((group) => ({
+            key: group.teamIds[0], letter: sections.groupLettersKnown ? group.letter : null, rows: groupRows(group),
+        })),
+    };
+}
+
 function toPick(match: PredictionMatch): LeaguePick | null {
     const { pick, probabilities, agreement, drawByRule } = toBoardRow(match);
     return pick && { outcome: pick, chance: probabilities[pick], agreement, drawByRule };
@@ -120,6 +130,27 @@ function toTeam(id: number, name: string): LeagueTeam {
 function noteKey(match: SofascoreMatch): string | null {
     if (isInactiveMatchStatus(match.status)) return normalizeMatchStatus(match.status) === "canceled" ? "canceled" : "postponed";
     return isLiveMatchStatus(match.status) ? "league_in_progress" : null;
+}
+
+/** One match as the pages of a league and of a team show it. */
+export function toGame(match: SofascoreMatch, today: string, report?: PredictionMatch): Omit<LeagueGame, "stage" | "number"> {
+    const { regularScore, penaltyScore } = resolveSofascoreMatchResult(match, null);
+    const isUpcoming = isUpcomingTournamentMatch(match, today);
+    const finished = isFinishedMatchStatus(match.status) && regularScore !== null;
+    const forecast = isUpcoming ? report : undefined;
+    const time = forecast ? kickoffTime(forecast) : "–";
+    return {
+        id: match.event_id,
+        day: match.date.slice(0, 10),
+        time: time === "–" ? match.time ?? null : time,
+        home: toTeam(match.home_team_id, match.home_team),
+        away: toTeam(match.away_team_id, match.away_team),
+        state: isUpcoming ? "upcoming" : finished ? "finished" : "noResult",
+        score: finished ? regularScore : null,
+        penalties: finished ? penaltyScore : null,
+        noteKey: noteKey(match),
+        pick: forecast ? toPick(forecast) : null,
+    };
 }
 
 /** Matches in the order of play. */
@@ -146,8 +177,7 @@ export function buildLeagueView({ competition, season, matches, today, loadRepor
     const sections = resolveCompetitionSections(matches, competition);
     const stageByEventId = new Map(sections.stages.flatMap(({ key, matches: stageMatches }) =>
         stageMatches.map((match) => [match.event_id, key] as const)));
-    const upcoming = new Set(matches.filter((match) => isUpcomingTournamentMatch(match, today)).map((match) => match.event_id));
-    const upcomingDays = new Set(matches.filter((match) => upcoming.has(match.event_id)).map((match) => match.date.slice(0, 10)));
+    const upcomingDays = new Set(matches.filter((match) => isUpcomingTournamentMatch(match, today)).map((match) => match.date.slice(0, 10)));
     const forecasts = new Map<number, PredictionMatch>();
     for (const day of upcomingDays) {
         for (const match of loadReport(day)?.matches ?? []) {
@@ -156,34 +186,15 @@ export function buildLeagueView({ competition, season, matches, today, loadRepor
     }
     const numbers = competition.slug === "fifa-world-cup" && matches.length > 0 ? knockoutNumbers(matches) : null;
 
-    const games = matches.map((match): LeagueGame => {
-        const { regularScore, penaltyScore } = resolveSofascoreMatchResult(match, null);
-        const isUpcoming = upcoming.has(match.event_id);
-        const finished = isFinishedMatchStatus(match.status) && regularScore !== null;
-        const forecast = isUpcoming ? forecasts.get(match.event_id) : undefined;
-        const time = forecast ? kickoffTime(forecast) : "–";
-        return {
-            id: match.event_id,
-            day: match.date.slice(0, 10),
-            time: time === "–" ? match.time ?? null : time,
-            stage: stageByEventId.get(match.event_id) ?? null,
-            home: toTeam(match.home_team_id, match.home_team),
-            away: toTeam(match.away_team_id, match.away_team),
-            state: isUpcoming ? "upcoming" : finished ? "finished" : "noResult",
-            score: finished ? regularScore : null,
-            penalties: finished ? penaltyScore : null,
-            noteKey: noteKey(match),
-            pick: forecast ? toPick(forecast) : null,
-            number: numbers?.get(match.event_id) ?? null,
-        };
-    }).sort(byKickoff);
+    const games = matches.map((match): LeagueGame => ({
+        ...toGame(match, today, forecasts.get(match.event_id)),
+        stage: stageByEventId.get(match.event_id) ?? null,
+        number: numbers?.get(match.event_id) ?? null,
+    })).sort(byKickoff);
 
     const stages = sections.stages.map(({ key, labelKey, round }) => ({ key, labelKey, round }));
     return {
-        table: sections.tableMatches && buildTable(sections.tableMatches, competition, season),
-        groups: (sections.groups ?? []).map((group) => ({
-            key: group.teamIds[0], letter: sections.groupLettersKnown ? group.letter : null, rows: groupRows(group),
-        })),
+        ...buildTables(sections, competition, season),
         stages,
         currentStage: games.find(({ state }) => state === "upcoming")?.stage ?? null,
         games,
