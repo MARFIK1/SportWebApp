@@ -1,32 +1,30 @@
 import { NextResponse } from "next/server";
-import { buildSearchData } from "@/app/util/data/dataService";
-import { getLeagues } from "@/app/util/league/leagueRegistry";
+import { buildSearchData, type SearchPlayer, type SearchTeam } from "@/app/util/data/dataService";
+import { searchNames } from "@/app/util/i18n/nationalTeams";
+import { getAllCompetitions } from "@/app/util/league/leagueRegistry";
+import { findByName, searchText } from "@/app/util/searchMatch";
 
 const MAX_QUERY_LENGTH = 80;
-const RESULT_LIMIT = 5;
+const RESULT_LIMIT = 30;
 
-function normalize(value: string): string {
-    return value.trim().toLowerCase();
+/** The lists have up to 30 items, the totals count all that match. */
+export interface SearchResponse {
+    teams: SearchTeam[];
+    players: SearchPlayer[];
+    totals: { teams: number; players: number };
 }
+
+const answer = (response: SearchResponse) => NextResponse.json(response, {
+    headers: { "Cache-Control": "public, max-age=60, s-maxage=3600, stale-while-revalidate=86400" },
+});
 
 export async function GET(request: Request) {
     const url = new URL(request.url);
-    const q = normalize((url.searchParams.get("q") || "").slice(0, MAX_QUERY_LENGTH));
+    const q = searchText((url.searchParams.get("q") || "").slice(0, MAX_QUERY_LENGTH));
+    if (q.length < 2) return answer({ teams: [], players: [], totals: { teams: 0, players: 0 } });
 
-    if (q.length < 2) {
-        return NextResponse.json(
-            { teams: [], players: [] },
-            { headers: { "Cache-Control": "public, max-age=60, s-maxage=3600, stale-while-revalidate=86400" } }
-        );
-    }
-
-    const { teams, players } = buildSearchData(getLeagues());
-    const response = {
-        teams: teams.filter((team) => normalize(team.name).includes(q)).slice(0, RESULT_LIMIT),
-        players: players.filter((player) => normalize(player.name).includes(q)).slice(0, RESULT_LIMIT),
-    };
-
-    return NextResponse.json(response, {
-        headers: { "Cache-Control": "public, max-age=60, s-maxage=3600, stale-while-revalidate=86400" },
-    });
+    const data = buildSearchData(getAllCompetitions());
+    const teams = findByName(data.teams, ({ name }) => searchNames(name), q, RESULT_LIMIT);
+    const players = findByName(data.players, ({ name }) => [name], q, RESULT_LIMIT);
+    return answer({ teams: teams.found, players: players.found, totals: { teams: teams.total, players: players.total } });
 }

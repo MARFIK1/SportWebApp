@@ -155,6 +155,19 @@ export const NATIONAL_TEAMS_PL: Record<string, string> = {
     Yemen: "Jemen",
 };
 
+/** Other names that people use for a team, besides the two above. */
+const OTHER_NAMES: Record<string, string[]> = {
+    Netherlands: ["Holland", "Niderlandy"],
+    USA: ["United States", "Stany Zjednoczone"],
+};
+
+/** All names under which the search finds a team: a national team in both languages, a club only as the data writes it. */
+export function searchNames(name: string): string[] {
+    const polish = NATIONAL_TEAMS_PL[name];
+    const english = polish ? Object.keys(NATIONAL_TEAMS_PL).filter((other) => NATIONAL_TEAMS_PL[other] === polish) : [name];
+    return [...english, ...(polish ? [polish] : []), ...(OTHER_NAMES[name] ?? [])];
+}
+
 /** Shorter forms for lists on phones, for names that do not fit in one line there. */
 export const SHORT_TEAM_NAMES: Record<string, string> = {
     "Bosnia & Herzegovina": "Bosnia & Herz.",

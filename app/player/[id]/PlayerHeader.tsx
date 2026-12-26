@@ -1,33 +1,19 @@
 "use client";
 
-import Image from "next/image";
 import Link from "next/link";
-import { Fragment, useCallback, useState } from "react";
+import { Fragment } from "react";
 import { useLanguage } from "@/app/components/common/LanguageProvider";
+import PlayerPhoto from "@/app/components/common/PlayerPhoto";
 import TeamLogo from "@/app/components/common/TeamLogo";
 import { shortDay } from "@/app/league/[slug]/leagueDisplay";
 import type { PositionGroup } from "@/app/match/[id]/lineupLayout";
 import { formatRating } from "@/app/team/[id]/TeamLineup";
 import { countText } from "@/app/util/i18n/countText";
 import { teamLabel } from "@/app/util/i18n/teamLabel";
-import { playerImageUrl } from "@/app/util/urls";
 import type { PlayerView } from "./playerView";
 import s from "./Player.module.css";
 
 const POSITIONS: Record<PositionGroup, string | null> = { G: "goalkeeper", D: "defender", M: "midfielder", F: "forward", U: null };
-
-/** The photo covers the initials, which stay when there is no photo. */
-function Photo({ id, name }: { id: number; name: string }) {
-    const [failed, setFailed] = useState(false);
-    // A photo that failed before the page became interactive sends no event.
-    const check = useCallback((image: HTMLImageElement | null) => {
-        if (image?.complete && image.naturalWidth === 0) setFailed(true);
-    }, []);
-    return <span className={s.photo} aria-hidden="true">
-        {name.split(/\s+/).slice(0, 2).map((word) => word.charAt(0)).join("")}
-        {!failed && <Image ref={check} src={playerImageUrl(id)} alt="" width={76} height={76} loading="eager" onError={() => setFailed(true)} />}
-    </span>;
-}
 
 export default function PlayerHeader({ view, country }: { view: PlayerView; country: string | null }) {
     const { t, locale } = useLanguage();
@@ -47,7 +33,7 @@ export default function PlayerHeader({ view, country }: { view: PlayerView; coun
     return <>
         {team && team.id !== null && <Link href={`/team/${team.id}`} prefetch={false} className={s.path}><span aria-hidden="true">‹ </span>{teamName}</Link>}
         <header className={s.player}>
-            <Photo id={view.id} name={view.name} />
+            <PlayerPhoto id={view.id} name={view.name} size={76} loading="eager" className={s.photo} />
             <h1>{view.name}</h1>
             <p className={s.club}>
                 {role && <span>{role}{team && ","}</span>}

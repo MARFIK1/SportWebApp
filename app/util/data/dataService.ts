@@ -2,9 +2,10 @@ import fs from "fs";
 import path from "path";
 import { cache } from "../serverCache";
 import { readJson } from "./fileUtils";
-import { Competition } from "../league/leagueRegistry";
+import type { Competition, CompetitionType } from "../league/leagueRegistry";
 import { compareSeasonLabels, resolveSeasonSelection } from "../league/seasonResolver";
 import { SofascoreMatch, SofascoreMatchFile, SofascoreUpcomingMatch, SofascoreUpcomingFile } from "@/types/sofascore";
+import { isWorldCupPlaceholderTeamName } from "@/app/util/predictions/worldCupSlotNames";
 import { deriveRegularScore, resultFromScorePair, scorePairFromValues } from "@/app/util/predictions/matchResult";
 import { isFinishedMatchStatus, isInactiveMatchStatus } from "./matchStatus";
 import { isWithinAppDataCutoff } from "./dateUtils";
@@ -484,44 +485,63 @@ export function getTeamSquad(teamName: string, competitions: Competition[]): Pla
 export interface SearchTeam {
     id: number;
     name: string;
+    /** Where the team plays: its league, or for a club from outside the leagues the cup of its last match. */
+    competition: Pick<Competition, "slug" | "name" | "country" | "compType">;
 }
 
 export interface SearchPlayer {
     id: number;
     name: string;
     team: string;
-    position: string;
 }
 
+interface LastMatch {
+    date: string;
+    name: string;
+    competition: Competition;
+}
+
+const COMPETITION_ORDER: CompetitionType[] = ["league", "european", "cups", "international"];
+
+/** A league counts when the team left it at most a year before its last match of any kind. */
+function currentCompetition(last: LastMatch, league?: LastMatch): Competition {
+    const yearLater = league && `${Number(league.date.slice(0, 4)) + 1}${league.date.slice(4)}`;
+    return league && yearLater && yearLater >= last.date ? league.competition : last.competition;
+}
+
+/** Teams and players for the search, from the best known: national teams and strong leagues first, clubs from cups last. */
 export function buildSearchData(competitions: Competition[]): { teams: SearchTeam[]; players: SearchPlayer[] } {
     const key = competitionsCacheKey(competitions);
     const cached = searchDataCache.get(key);
     if (cached) return cached;
 
-    const teamMap = new Map<number, string>();
-    const playerMap = new Map<number, SearchPlayer>();
+    const ordered = [...competitions].sort((a, b) =>
+        COMPETITION_ORDER.indexOf(a.compType) - COMPETITION_ORDER.indexOf(b.compType) || a.priority - b.priority);
+    const lastMatches = new Map<number, { last: LastMatch; league?: LastMatch }>();
+    const players = new Map<number, SearchPlayer>();
 
-    for (const comp of competitions) {
-        const matches = loadAllSeasons(comp);
-        for (const m of matches) {
-            if (!teamMap.has(m.home_team_id)) teamMap.set(m.home_team_id, m.home_team);
-            if (!teamMap.has(m.away_team_id)) teamMap.set(m.away_team_id, m.away_team);
-        }
-
-        const teamPlayers = loadLatestPlayers(comp);
-        for (const players of Object.values(teamPlayers)) {
-            for (const p of players) {
-                if (!playerMap.has(p.id)) {
-                    playerMap.set(p.id, { id: p.id, name: p.name, team: p.team, position: p.position });
-                }
+    for (const competition of ordered) {
+        for (const { date, home_team_id, home_team, away_team_id, away_team } of loadCompetitionMatches(competition)) {
+            for (const [id, name] of [[home_team_id, home_team], [away_team_id, away_team]] as const) {
+                if (isWorldCupPlaceholderTeamName(name)) continue;
+                const { last, league } = lastMatches.get(id) ?? {};
+                const newer = (old?: LastMatch) => old && old.date >= date ? old : { date, name, competition };
+                lastMatches.set(id, { last: newer(last), league: competition.compType === "league" ? newer(league) : league });
             }
         }
+        // A player from many files keeps the first one, so a club goes before a national team.
+        const squads = Object.values(loadLatestPlayers(competition)).flat().sort((a, b) => a.name.localeCompare(b.name));
+        for (const { id, name, team } of squads) if (!players.has(id)) players.set(id, { id, name, team });
     }
 
-    const teams = Array.from(teamMap.entries()).map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name));
-    const players = Array.from(playerMap.values()).sort((a, b) => a.name.localeCompare(b.name));
+    const place = ({ slug, compType }: SearchTeam["competition"]) =>
+        compType === "international" ? -1 : ordered.findIndex((competition) => competition.slug === slug);
+    const teams = Array.from(lastMatches, ([id, { last, league }]) => {
+        const { slug, name, country, compType } = currentCompetition(last, league);
+        return { id, name: last.name, competition: { slug, name, country, compType } };
+    }).sort((a, b) => place(a.competition) - place(b.competition) || a.name.localeCompare(b.name));
 
-    const data = { teams, players };
+    const data = { teams, players: Array.from(players.values()) };
     searchDataCache.set(key, data);
     return data;
 }

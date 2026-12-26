@@ -19,6 +19,10 @@ const translations: Record<Locale, Record<string, string>> = {
         search_empty: "No matching teams or players",
         search_error: "Search is temporarily unavailable",
         retry_search: "Try search again",
+        search_national_team: "National team",
+        search_more_teams: "Show more teams",
+        search_more_players: "Show more players",
+        search_shown: "{shown} of {total} shown. Type more letters to narrow the list.",
 
         // Common
         not_found: "Not found",
@@ -645,6 +649,10 @@ const translations: Record<Locale, Record<string, string>> = {
         search_empty: "Brak pasujących drużyn lub graczy",
         search_error: "Wyszukiwanie jest chwilowo niedostępne",
         retry_search: "Spróbuj wyszukać ponownie",
+        search_national_team: "Reprezentacja",
+        search_more_teams: "Pokaż więcej drużyn",
+        search_more_players: "Pokaż więcej graczy",
+        search_shown: "Widać {shown} z {total}. Wpisz więcej liter, żeby zawęzić listę.",
 
         // Common
         not_found: "Nie znaleziono",

@@ -2,15 +2,14 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { useRouter } from "next/navigation";
-import Link from "next/link";
-import Image from "next/image";
 import { ArrowPathIcon, MagnifyingGlassIcon, XMarkIcon } from "@heroicons/react/24/outline";
-import type { SearchTeam, SearchPlayer } from "@/app/util/data/dataService";
-import { playerImageUrl } from "@/app/util/urls";
+import type { SearchResponse } from "@/app/api/search/route";
 import { useLanguage } from "./LanguageProvider";
-import TeamLogo from "./TeamLogo";
+import SearchResults, { searchRows, type Results, type SearchGroup } from "./SearchResults";
 
 type SearchStatus = "idle" | "loading" | "success" | "error";
+
+const PANEL_MAX_HEIGHT = 640;
 
 export default function SearchBarForm() {
     const router = useRouter();
@@ -20,22 +19,22 @@ export default function SearchBarForm() {
     const [showFilteredBox, setShowFilteredBox] = useState(false);
     /** On a phone the field is behind a button, and when it is open it covers the whole bar. */
     const [open, setOpen] = useState(false);
-    const [teamsData, setTeamsData] = useState<SearchTeam[]>([]);
-    const [playersData, setPlayersData] = useState<SearchPlayer[]>([]);
+    /** The last answer stays on the screen until the next one comes, so the list does not blink with every letter. */
+    const [results, setResults] = useState<Results | null>(null);
+    const [openGroups, setOpenGroups] = useState<SearchGroup[]>([]);
     const [status, setStatus] = useState<SearchStatus>("idle");
     const [retryVersion, setRetryVersion] = useState(0);
     const listRef = useRef<HTMLDivElement>(null);
+    const panelRef = useRef<HTMLDivElement>(null);
     const inputRef = useRef<HTMLInputElement>(null);
     const toggleRef = useRef<HTMLButtonElement>(null);
     const listboxId = useId();
     const panelId = `${listboxId}-panel`;
 
     const queryIsReady = searchTerm.trim().length >= 2;
-    const filteredTeams = queryIsReady ? teamsData : [];
-    const filteredPlayers = queryIsReady ? playersData : [];
-    const totalResults = filteredTeams.length + filteredPlayers.length;
+    const rows = queryIsReady && results ? searchRows(results, openGroups) : [];
     const showSearchPanel = queryIsReady && showFilteredBox;
-    const showResults = status === "success" && totalResults > 0;
+    const showResults = status !== "error" && rows.length > 0;
 
     const openField = () => {
         // The keyboard of a phone comes up only when the field gets the focus during the tap.
@@ -51,6 +50,7 @@ export default function SearchBarForm() {
     const finish = () => {
         setSearchTerm("");
         setStatus("idle");
+        setResults(null);
         hide();
     };
 
@@ -62,11 +62,13 @@ export default function SearchBarForm() {
         setFocusedIndex(-1);
         setShowFilteredBox(true);
         setStatus(nextQueryIsReady ? "loading" : "idle");
+        if (!nextQueryIsReady) setResults(null);
+    };
 
-        if (!nextQueryIsReady) {
-            setTeamsData([]);
-            setPlayersData([]);
-        }
+    const showMore = (group: SearchGroup) => {
+        setOpenGroups((groups) => [...groups, group]);
+        // On a phone the focus would bring back the keyboard, which covers half of the list.
+        if (window.matchMedia("(pointer: fine)").matches) inputRef.current?.focus();
     };
 
     const retrySearch = () => {
@@ -78,17 +80,18 @@ export default function SearchBarForm() {
     const handleKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
         if (event.key === "ArrowDown") {
             event.preventDefault();
-            setFocusedIndex((prev) => (prev < totalResults - 1 ? prev + 1 : prev));
+            setFocusedIndex((prev) => (prev < rows.length - 1 ? prev + 1 : prev));
         } else if (event.key === "ArrowUp") {
             event.preventDefault();
             setFocusedIndex((prev) => (prev > 0 ? prev - 1 : prev));
         } else if (event.key === "Enter" && focusedIndex !== -1) {
-            if (focusedIndex < filteredTeams.length) {
-                router.push(`/team/${filteredTeams[focusedIndex].id}`);
-            } else {
-                router.push(`/player/${filteredPlayers[focusedIndex - filteredTeams.length].id}`);
+            const row = rows[focusedIndex];
+            if (row?.href) {
+                router.push(row.href);
+                finish();
+            } else if (row) {
+                showMore(row.group);
             }
-            finish();
         } else if (event.key === "Escape") {
             hide();
             setFocusedIndex(-1);
@@ -109,6 +112,27 @@ export default function SearchBarForm() {
     }, []);
 
     useEffect(() => {
+        const view = window.visualViewport;
+        if (!showSearchPanel || !view) return;
+        // The keyboard of a phone covers the page without making it smaller.
+        const fit = () => {
+            const panel = panelRef.current;
+            if (panel) panel.style.maxHeight = `${Math.min(PANEL_MAX_HEIGHT, view.offsetTop + view.height - panel.getBoundingClientRect().top - 12)}px`;
+        };
+        fit();
+        view.addEventListener("resize", fit);
+        view.addEventListener("scroll", fit);
+        return () => {
+            view.removeEventListener("resize", fit);
+            view.removeEventListener("scroll", fit);
+        };
+    }, [showSearchPanel]);
+
+    useEffect(() => {
+        if (focusedIndex >= 0) document.getElementById(`${listboxId}-option-${focusedIndex}`)?.scrollIntoView({ block: "nearest" });
+    }, [focusedIndex, listboxId]);
+
+    useEffect(() => {
         const q = searchTerm.trim();
         if (q.length < 2) {
             return;
@@ -124,14 +148,14 @@ export default function SearchBarForm() {
                     throw new Error(`Search request failed with status ${res.status}`);
                 }
 
-                const data = await res.json() as { teams?: SearchTeam[]; players?: SearchPlayer[] };
-                setTeamsData(data.teams ?? []);
-                setPlayersData(data.players ?? []);
+                const data = await res.json() as SearchResponse;
+                setResults({ ...data, query: q });
+                setOpenGroups([]);
+                setFocusedIndex(-1);
                 setStatus("success");
             } catch (error) {
                 if ((error as Error).name !== "AbortError") {
-                    setTeamsData([]);
-                    setPlayersData([]);
+                    setResults(null);
                     setStatus("error");
                 }
             }
@@ -181,9 +205,11 @@ export default function SearchBarForm() {
             {showSearchPanel && (
                 <div
                     id={panelId}
-                    className="absolute inset-x-3 top-full z-[100] mt-1 overflow-hidden rounded-xl border border-gray-200 bg-white shadow-xl shadow-slate-900/10 dark:border-gray-700 dark:bg-gray-900 dark:shadow-black/30 sm:inset-x-0"
+                    ref={panelRef}
+                    data-header-scroll-ignore="true"
+                    className="absolute inset-x-3 top-full z-[100] mt-1 overflow-y-auto overscroll-contain rounded-xl border border-gray-200 bg-white shadow-xl shadow-slate-900/10 dark:border-gray-700 dark:bg-gray-900 dark:shadow-black/30 sm:inset-x-0"
                 >
-                    {status === "loading" && (
+                    {status === "loading" && !showResults && (
                         <div role="status" className="flex min-h-16 items-center gap-3 px-4 py-3 text-sm text-gray-500 dark:text-gray-400">
                             <span className="h-5 w-5 shrink-0 animate-spin rounded-full border-2 border-gray-300 border-t-emerald-500 dark:border-gray-700 dark:border-t-emerald-400" aria-hidden="true" />
                             <span>{t("search_loading")}</span>
@@ -205,55 +231,15 @@ export default function SearchBarForm() {
                         </div>
                     )}
 
-                    {status === "success" && totalResults === 0 && (
+                    {status === "success" && !showResults && (
                         <div role="status" className="flex min-h-16 items-center gap-3 px-4 py-3 text-sm text-gray-500 dark:text-gray-400">
                             <MagnifyingGlassIcon className="h-5 w-5 shrink-0" aria-hidden="true" />
                             <span>{t("search_empty")}</span>
                         </div>
                     )}
 
-                    {showResults && (
-                        <div id={listboxId} role="listbox">
-                            {filteredTeams.length > 0 && (
-                                <div className="px-3 pb-1 pt-2 text-xs text-gray-500 dark:text-gray-400">{t("teams")}</div>
-                            )}
-                            {filteredTeams.map((team, i) => (
-                                <Link
-                                    href={`/team/${team.id}`}
-                                    prefetch={false}
-                                    key={team.id}
-                                    id={`${listboxId}-option-${i}`}
-                                    role="option"
-                                    aria-selected={i === focusedIndex}
-                                    className={`flex items-center gap-2 px-3 py-2 text-gray-900 transition-colors hover:bg-gray-100 dark:text-white dark:hover:bg-gray-800 ${i === focusedIndex ? "bg-gray-100 dark:bg-gray-800" : ""}`}
-                                    onClick={finish}
-                                >
-                                    <TeamLogo teamId={team.id} alt={team.name} size={24} className="object-contain" style={{ width: "24px", height: "24px" }} />
-                                    <span className="min-w-0 truncate text-sm">{team.name}</span>
-                                </Link>
-                            ))}
-                            {filteredPlayers.length > 0 && (
-                                <div className="px-3 pb-1 pt-2 text-xs text-gray-500 dark:text-gray-400">{t("players")}</div>
-                            )}
-                            {filteredPlayers.map((player, i) => (
-                                <Link
-                                    href={`/player/${player.id}`}
-                                    prefetch={false}
-                                    key={player.id}
-                                    id={`${listboxId}-option-${i + filteredTeams.length}`}
-                                    role="option"
-                                    aria-selected={i + filteredTeams.length === focusedIndex}
-                                    className={`flex items-center gap-2 px-3 py-2 text-gray-900 transition-colors hover:bg-gray-100 dark:text-white dark:hover:bg-gray-800 ${i + filteredTeams.length === focusedIndex ? "bg-gray-100 dark:bg-gray-800" : ""}`}
-                                    onClick={finish}
-                                >
-                                    <Image src={playerImageUrl(player.id)} alt={player.name} width={24} height={24} className="rounded-full object-contain" style={{ width: "24px", height: "24px" }} />
-                                    <div className="flex min-w-0 flex-col">
-                                        <span className="truncate text-sm">{player.name}</span>
-                                        <span className="truncate text-xs text-gray-500 dark:text-gray-400">{player.team}</span>
-                                    </div>
-                                </Link>
-                            ))}
-                        </div>
+                    {showResults && results && (
+                        <SearchResults results={results} rows={rows} focused={focusedIndex} listId={listboxId} onOpen={finish} onMore={showMore} />
                     )}
                 </div>
             )}
